@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/db'
+import { awardsVerified } from '@/lib/awards/hold'
 import {
   cleanAgency,
   daysUntil,
@@ -100,10 +101,10 @@ export interface Crosswalk {
     summary: CrosswalkAuthorizationSummary
   }
   spend: {
-    totalFederalObligated: number
+    totalFederalObligated: number | null
     primaryAgency: string | null
     agencyBreakdown: AgencyBreakdownRow[]
-    contractCount: number
+    contractCount: number | null
     topContracts: {
       id: string
       description: string | null
@@ -113,8 +114,8 @@ export interface Crosswalk {
     }[]
   }
   sbir: {
-    totalAwards: number
-    totalValue: number
+    totalAwards: number | null
+    totalValue: number | null
     byPhase: Record<string, { count: number; value: number }>
   }
   agencyLeverage: AgencyLeverageRow[]
@@ -127,8 +128,10 @@ export interface Crosswalk {
    * prime has never won federal work.
    */
   whitespace: boolean
-  /** False when vendor enrichment hasn't run, so spend figures mean nothing. */
+  /** False when enrichment hasn't run or awards are under review. */
   spendDataAvailable: boolean
+  /** Award data exists but is withheld until attribution is verified. */
+  awardsUnderReview: boolean
   generatedAt: string
 }
 
@@ -156,6 +159,7 @@ export async function buildCrosswalk(slugOrId: string): Promise<Crosswalk | null
   if (!entity) return null
 
   const fallback = nameFallback(entity.name)
+  const showAwards = awardsVerified(entity.id)
   const now = new Date()
 
   const [fedrampRows, dodRows, emassRows, contracts, sbirRows] = await Promise.all([
@@ -183,20 +187,20 @@ export async function buildCrosswalk(slugOrId: string): Promise<Crosswalk | null
       orderBy: [{ expirationDate: 'asc' }],
       take: 100,
     }),
-    prisma.contract.findMany({
+    !showAwards ? [] : prisma.contract.findMany({
       where: { entityId: entity.id, sbirProgram: null },
       include: { agency: { select: { name: true } } },
       orderBy: { value: 'desc' },
       take: 10,
     }),
-    prisma.contract.findMany({
+    !showAwards ? [] : prisma.contract.findMany({
       where: { entityId: entity.id, sbirProgram: { not: null } },
       select: { value: true, sbirPhase: true },
       take: 500,
     }),
   ])
 
-  const contractCount = await prisma.contract.count({
+  const contractCount = !showAwards ? null : await prisma.contract.count({
     where: { entityId: entity.id, sbirProgram: null },
   })
 
@@ -264,11 +268,11 @@ export async function buildCrosswalk(slugOrId: string): Promise<Crosswalk | null
     levels: [...new Set(levels)].sort((a, b) => levelRank(b) - levelRank(a)),
   }
 
-  const agencyBreakdown = safeAgencyBreakdown(entity.agencyBreakdown)
-  const totalFederalObligated = entity.totalFederalObligated ?? 0
+  const agencyBreakdown = showAwards ? safeAgencyBreakdown(entity.agencyBreakdown) : []
+  const totalFederalObligated = showAwards ? entity.totalFederalObligated ?? 0 : null
   // `totalFederalObligated` and `agencyBreakdown` are caches written by
   // syncVendor. Absent enrichment they are null, which is "unknown", not "zero".
-  const spendDataAvailable = entity.vendorSyncedAt !== null
+  const spendDataAvailable = showAwards && entity.vendorSyncedAt !== null
 
   // Agency leverage map: one row per agency, tagging every way it touches this
   // vendor — sponsoring an authorization, leveraging someone else's, or
@@ -343,7 +347,7 @@ export async function buildCrosswalk(slugOrId: string): Promise<Crosswalk | null
     authorizations: { fedramp, dodPa, emass, summary },
     spend: {
       totalFederalObligated,
-      primaryAgency: entity.primaryAgency,
+      primaryAgency: showAwards ? entity.primaryAgency : null,
       agencyBreakdown,
       contractCount,
       topContracts: contracts.map((c) => ({
@@ -354,11 +358,16 @@ export async function buildCrosswalk(slugOrId: string): Promise<Crosswalk | null
         awardDate: iso(c.awardDate),
       })),
     },
-    sbir: { totalAwards: sbirRows.length, totalValue: sbirTotalValue, byPhase },
+    sbir: {
+      totalAwards: showAwards ? sbirRows.length : null,
+      totalValue: showAwards ? sbirTotalValue : null,
+      byPhase,
+    },
     agencyLeverage,
     whitespace:
       spendDataAvailable && summary.active > 0 && totalFederalObligated === 0 && contractCount === 0,
     spendDataAvailable,
+    awardsUnderReview: !showAwards,
     generatedAt: now.toISOString(),
   }
 }

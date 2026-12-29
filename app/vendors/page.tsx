@@ -6,6 +6,7 @@ import TopNav from '@/components/layout/TopNav'
 import BottomBar from '@/components/layout/BottomBar'
 import SearchCommand from '@/components/layout/SearchCommand'
 import { slugify } from '@/lib/match/vendor-name'
+import { obligatedLabel } from '@/lib/awards/hold'
 
 interface VendorRow {
   name: string
@@ -16,16 +17,9 @@ interface VendorRow {
   riskFlags: string[]
   primaryAgency: string | null
   totalFederalObligated: number | null
+  awardsUnderReview: boolean
   enriched: boolean
   country: { alpha2: string; name: string } | null
-}
-
-function fmt(v: number | null): string {
-  if (!v) return '—'
-  if (v >= 1e9) return `$${(v / 1e9).toFixed(1)}B`
-  if (v >= 1e6) return `$${(v / 1e6).toFixed(1)}M`
-  if (v >= 1e3) return `$${(v / 1e3).toFixed(0)}K`
-  return `$${v.toFixed(0)}`
 }
 
 type Filter = 'all' | 'small' | 'risk'
@@ -37,6 +31,7 @@ export default function VendorsPage() {
   const [vendors, setVendors] = useState<VendorRow[]>([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(true)
+  const [liveBuildAvailable, setLiveBuildAvailable] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
 
   const load = useCallback(() => {
@@ -47,7 +42,7 @@ export default function VendorsPage() {
     if (filter === 'risk') params.set('risk', '1')
     fetch(`/api/vendors?${params}`)
       .then((r) => r.json())
-      .then((d) => { setVendors(d.vendors || []); setTotal(d.total || 0) })
+      .then((d) => { setVendors(d.vendors || []); setTotal(d.total || 0); setLiveBuildAvailable(Boolean(d.liveBuildAvailable)) })
       .finally(() => setLoading(false))
   }, [search, filter])
 
@@ -66,7 +61,7 @@ export default function VendorsPage() {
           <h1 className="font-mono text-lg md:text-2xl tracking-[0.15em] text-foreground mb-2">VENDOR INTELLIGENCE</h1>
           <p className="text-sm text-slate-400 mb-4 max-w-3xl">
             Market research and vendor due diligence for federal acquisition — SAM registration, small-business status,
-            FedRAMP/DoD authorizations, SBIR pedigree, agencies supported, and ownership risk. Search any vendor to build a live dossier.
+            FedRAMP/DoD authorizations, SBIR pedigree, agencies supported, and ownership risk. Search any vendor to open its dossier.
           </p>
 
           <div className="flex flex-wrap items-center gap-3">
@@ -95,6 +90,7 @@ export default function VendorsPage() {
           {!loading && search && vendors.length === 0 && (
             <div className="max-w-3xl mx-auto p-8 text-center">
               <p className="text-sm text-muted-foreground mb-3">No tracked vendor matches “{search}”.</p>
+              {liveBuildAvailable ? (<>
               <button
                 onClick={() => router.push(`/vendor/${slugify(search)}?name=${encodeURIComponent(search)}`)}
                 className="font-mono text-xs tracking-wider px-4 py-2 rounded bg-accent-green/10 text-accent-green border border-accent-green/30 hover:bg-accent-green/20 transition-colors"
@@ -102,6 +98,9 @@ export default function VendorsPage() {
                 BUILD LIVE DOSSIER FOR “{search.toUpperCase()}” →
               </button>
               <p className="text-[12px] text-muted mt-2 font-mono">Pulls SAM, USAspending, FedRAMP & SBIR on demand.</p>
+              </>) : (
+                <p className="text-[12px] text-muted font-mono">Building new dossiers is paused while award history is under review.</p>
+              )}
             </div>
           )}
 
@@ -136,10 +135,12 @@ export default function VendorsPage() {
                         : <span className="text-[12px] font-mono text-muted/50">—</span>}
                     </td>
                     <td className="px-3 py-2.5 hidden lg:table-cell">
-                      <span className="text-[12px] font-mono text-accent-blue truncate block max-w-[200px]">{v.primaryAgency || '—'}</span>
+                      <span className="text-[12px] font-mono text-accent-blue truncate block max-w-[200px]">{v.awardsUnderReview ? 'Under review' : v.primaryAgency || '—'}</span>
                     </td>
                     <td className="px-3 py-2.5 text-right">
-                      <span className="text-[13px] font-mono text-accent-green">{fmt(v.totalFederalObligated)}</span>
+                      <span className={v.awardsUnderReview ? 'text-[12px] font-mono text-muted' : 'text-[13px] font-mono text-accent-green'}>
+                        {obligatedLabel(v.totalFederalObligated, v.awardsUnderReview)}
+                      </span>
                     </td>
                     <td className="px-3 py-2.5">
                       {v.riskFlags.length > 0

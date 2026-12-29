@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { prisma } from '@/lib/db'
+import { AWARD_ALERT_RULE_TYPES, awardIngestEnabled } from '@/lib/awards/hold'
 import { apiRequireUser } from '@/lib/auth'
 import { ok, fail, parseBody, parseQuery } from '@/lib/api/response'
 
@@ -21,6 +22,11 @@ const patchSchema = z
     message: 'Provide ids or all=true',
   })
 
+/** Hides award alerts recorded before the pause; they quote unverified dollars. */
+function heldRuleTypes() {
+  return awardIngestEnabled() ? {} : { NOT: { ruleType: { in: [...AWARD_ALERT_RULE_TYPES] } } }
+}
+
 /** Alert inbox, newest first, cursor-paginated. */
 export async function GET(request: Request) {
   const guard = await apiRequireUser()
@@ -34,6 +40,7 @@ export async function GET(request: Request) {
     userId: guard.user.id,
     ...(unread === '1' ? { readAt: null } : {}),
     ...(ruleType ? { ruleType } : {}),
+    ...heldRuleTypes(),
   }
 
   const events = await prisma.alertEvent.findMany({
@@ -57,7 +64,7 @@ export async function GET(request: Request) {
   const page = hasMore ? events.slice(0, limit) : events
 
   const unreadCount = await prisma.alertEvent.count({
-    where: { userId: guard.user.id, readAt: null },
+    where: { userId: guard.user.id, readAt: null, ...heldRuleTypes() },
   })
 
   return ok({

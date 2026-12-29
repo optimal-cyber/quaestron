@@ -40,7 +40,8 @@ interface FunderStats {
   typeBreakdown: TypeBreakdown[]
   totalConnections: number
   funding?: {
-    governmentTotal: number
+    governmentTotal: number | null
+    awardsUnderReview: boolean
     privateTotal: number
     totalFunding: number
     fundedVendorCount: number
@@ -102,6 +103,7 @@ interface EntityDetailData {
       headquartersCountry?: { name: string; alpha2: string; latitude: number; longitude: number } | null
     }
   }>
+  awardsUnderReview?: boolean
   contracts: Array<{
     id: string
     description: string | null
@@ -248,7 +250,7 @@ export default function FundersPage() {
                     <h3 className="font-mono text-xs tracking-[0.2em] text-muted mb-4 uppercase">Capital Deployed</h3>
                     <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4 mb-5">
                       <div className="bg-surface border border-border rounded-lg p-4">
-                        <div className="font-mono text-2xl text-accent-blue mb-1">{fmtUSD(stats.funding.governmentTotal)}</div>
+                        <div className="font-mono text-2xl text-accent-blue mb-1">{stats.funding.awardsUnderReview ? 'Under review' : fmtUSD(stats.funding.governmentTotal ?? 0)}</div>
                         <div className="text-xs text-muted font-mono tracking-wider">GOVERNMENT FUNDING</div>
                       </div>
                       <div className="bg-surface border border-border rounded-lg p-4">
@@ -256,7 +258,7 @@ export default function FundersPage() {
                         <div className="text-xs text-muted font-mono tracking-wider">PRIVATE CAPITAL</div>
                       </div>
                       <div className="bg-surface border border-border rounded-lg p-4">
-                        <div className="font-mono text-2xl text-foreground mb-1">{fmtUSD(stats.funding.totalFunding)}</div>
+                        <div className="font-mono text-2xl text-foreground mb-1">{stats.funding.awardsUnderReview ? 'Under review' : fmtUSD(stats.funding.totalFunding)}</div>
                         <div className="text-xs text-muted font-mono tracking-wider">TOTAL TRACKED</div>
                       </div>
                       <div className="bg-surface border border-border rounded-lg p-4">
@@ -291,7 +293,7 @@ export default function FundersPage() {
                           ))}
                         </div>
                         <div className="flex items-center gap-4 mt-2 text-[12px] font-mono text-muted">
-                          <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-accent-blue" /> Government</span>
+                          {!stats.funding.awardsUnderReview && <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-accent-blue" /> Government</span>}
                           <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-accent-green" /> Private</span>
                         </div>
                       </div>

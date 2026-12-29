@@ -1,7 +1,8 @@
 import { z } from 'zod'
 import { prisma } from '@/lib/db'
+import { AWARDS_UNDER_REVIEW, awardsVerified } from '@/lib/awards/hold'
 import { apiRequireTier } from '@/lib/auth'
-import { parseQuery } from '@/lib/api/response'
+import { fail, parseQuery } from '@/lib/api/response'
 import { buildExport, exportResponse, cell } from '@/lib/export/build'
 
 const querySchema = z.object({
@@ -34,6 +35,11 @@ export async function GET(request: Request) {
 
   const sinceDate = since ? new Date(since) : null
   const validSince = sinceDate && !Number.isNaN(sinceDate.getTime()) ? sinceDate : null
+
+  // An empty file would read as "no awards", so refuse instead.
+  if (!awardsVerified(entityId)) {
+    return fail(`${AWARDS_UNDER_REVIEW}. Contract exports are unavailable until it is complete.`, 409)
+  }
 
   const rows = await prisma.contract.findMany({
     where: {

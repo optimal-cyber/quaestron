@@ -8,9 +8,15 @@
  * then computes vendor risk flags and stamps vendorSyncedAt.
  *
  * Everything upserts on a natural key so re-runs (and the weekly cron) converge.
+ *
+ * While AWARD_INGEST_ENABLED is off, only two of these still happen: SAM lookup
+ * for an entity whose UEI is already known, and risk flags. Nothing that relies
+ * on matching by name runs, no vendor is created, and vendorSyncedAt is left
+ * alone so the vendor still counts as due once ingest resumes.
  */
 
 import { prisma } from '@/lib/db'
+import { awardIngestEnabled } from '@/lib/awards/hold'
 import { slugify } from '@/lib/match/vendor-name'
 import {
   resolveEntity,
@@ -57,6 +63,8 @@ export interface SyncVendorResult {
   }
   riskFlags: string[]
   errors: string[]
+  /** True when awards were deliberately not fetched; see lib/awards/hold.ts. */
+  awardIngestPaused: boolean
 }
 
 function parseDate(value: string | undefined | null): Date | null {
@@ -85,6 +93,10 @@ async function ensureEntity(
   }
 
   if (!canonical) throw new Error('syncVendor requires a name (or a UEI that matches an existing entity)')
+
+  if (!awardIngestEnabled()) {
+    throw new Error(`Building new vendors is paused while award history is under review: ${canonical}`)
+  }
 
   const alpha2 = hqAlpha2For(canonical)
   const country = await prisma.country.findUnique({ where: { alpha2 } })
@@ -376,6 +388,7 @@ function safeJsonArray(value: string | null | undefined): unknown[] {
 // ── Orchestrator ───────────────────────────────────────────────────
 export async function syncVendor(input: SyncVendorInput): Promise<SyncVendorResult> {
   const errors: string[] = []
+  const ingestAwards = awardIngestEnabled()
   const { entity, created, canonical } = await ensureEntity(input)
 
   const maxAge = input.maxAgeMs ?? 7 * 24 * 60 * 60 * 1000
@@ -387,6 +400,7 @@ export async function syncVendor(input: SyncVendorInput): Promise<SyncVendorResu
         counts: { samRegistrations: 0, federalContracts: 0, sbirAwards: 0, agencies: 0 },
         riskFlags: safeJsonArray(entity.riskFlags) as string[],
         errors,
+        awardIngestPaused: !ingestAwards,
       }
     }
   }
@@ -396,30 +410,33 @@ export async function syncVendor(input: SyncVendorInput): Promise<SyncVendorResu
   let samCount = 0
   let sam: SamEntity | null = null
   try {
-    const r = await enrichFromSam(entity, canonical)
-    samCount = r.count
-    sam = r.sam
+    // A name search takes the first hit, so it can attach a stranger's UEI.
+    if (ingestAwards || entity.uei) {
+      const r = await enrichFromSam(entity, canonical)
+      samCount = r.count
+      sam = r.sam
+    }
   } catch (e) {
     errors.push(`SAM: ${e instanceof Error ? e.message : String(e)}`)
   }
 
   let fed = { federalContracts: 0, agencies: 0 }
   try {
-    fed = await ingestUsaspending(entity, canonical, maxPages)
+    if (ingestAwards) fed = await ingestUsaspending(entity, canonical, maxPages)
   } catch (e) {
     errors.push(`USAspending: ${e instanceof Error ? e.message : String(e)}`)
   }
 
   let sbir = 0
   try {
-    sbir = await ingestSbir(entity, canonical)
+    if (ingestAwards) sbir = await ingestSbir(entity, canonical)
   } catch (e) {
     errors.push(`SBIR: ${e instanceof Error ? e.message : String(e)}`)
   }
 
   // Government-funding backbone (SBIR + federal awards → FundingRound rows).
   try {
-    await buildGovernmentFunding(entity.id)
+    if (ingestAwards) await buildGovernmentFunding(entity.id)
   } catch (e) {
     errors.push(`funding: ${e instanceof Error ? e.message : String(e)}`)
   }
@@ -429,13 +446,19 @@ export async function syncVendor(input: SyncVendorInput): Promise<SyncVendorResu
   let riskFlags: string[] = []
   try {
     riskFlags = await computeRiskFlags(refreshed, sam)
+    // Without a SAM record this run, a missing flag means "not checked".
+    const previous = safeJsonArray(entity.riskFlags)
+    if (!ingestAwards && !sam && previous.includes('SAM_INACTIVE')) riskFlags.push('SAM_INACTIVE')
   } catch (e) {
     errors.push(`riskFlags: ${e instanceof Error ? e.message : String(e)}`)
   }
 
   const finalEntity = await prisma.entity.update({
     where: { id: entity.id },
-    data: { riskFlags: JSON.stringify(riskFlags), vendorSyncedAt: new Date() },
+    data: {
+      riskFlags: JSON.stringify(riskFlags),
+      ...(ingestAwards ? { vendorSyncedAt: new Date() } : {}),
+    },
   })
 
   return {
@@ -450,5 +473,6 @@ export async function syncVendor(input: SyncVendorInput): Promise<SyncVendorResu
     },
     riskFlags,
     errors,
+    awardIngestPaused: !ingestAwards,
   }
 }

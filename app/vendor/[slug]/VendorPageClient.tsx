@@ -41,7 +41,7 @@ export default function VendorPageClient({ slug }: { slug: string }) {
         {state === 'loading' && (
           <div className="max-w-5xl mx-auto p-8 space-y-4">
             <div className="h-9 w-72 bg-surface rounded animate-pulse" />
-            <div className="text-xs font-mono text-muted">Compiling vendor dossier — pulling SAM, USAspending, FedRAMP, SBIR…</div>
+            <div className="text-xs font-mono text-muted">Compiling vendor dossier…</div>
             {Array.from({ length: 4 }).map((_, i) => (
               <div key={i} className="h-32 bg-surface/50 border border-border rounded-lg animate-pulse" />
             ))}

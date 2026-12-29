@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import type { Crosswalk } from '@/lib/compliance/crosswalk'
 import { SET_ASIDE_LABELS } from '@/lib/compliance/shared'
+import { AWARDS_UNDER_REVIEW } from '@/lib/awards/hold'
 
 /**
  * "Compliance Posture" panel for the vendor dossier — the crosswalk rendered as
@@ -149,7 +150,13 @@ export default function CompliancePosture({ slug }: { slug: string }) {
           />
           <Stat
             label="Federal obligated"
-            value={data.spendDataAvailable ? money(spend.totalFederalObligated) : 'not enriched'}
+            value={
+              data.awardsUnderReview
+                ? 'Under review'
+                : data.spendDataAvailable
+                ? money(spend.totalFederalObligated)
+                : 'not enriched'
+            }
           />
         </div>
 
@@ -162,8 +169,9 @@ export default function CompliancePosture({ slug }: { slug: string }) {
 
         {!data.spendDataAvailable && (
           <div className="border border-border bg-background px-3 py-2 font-mono text-[12px] text-muted leading-relaxed">
-            Spend figures are unavailable — vendor enrichment has not run for this entity, so
-            obligations are unknown rather than zero.
+            {data.awardsUnderReview
+              ? `${AWARDS_UNDER_REVIEW}. Federal obligations are withheld until we have verified which awards belong to this vendor.`
+              : 'Spend figures are unavailable — vendor enrichment has not run for this entity, so obligations are unknown rather than zero.'}
           </div>
         )}
 
@@ -224,6 +232,7 @@ export default function CompliancePosture({ slug }: { slug: string }) {
                   <span className="font-mono text-[12px] text-foreground w-[220px] truncate" title={a.agency}>
                     {a.agency}
                   </span>
+                  {!data.awardsUnderReview && (<>
                   <div className="flex-1 h-3 bg-background rounded-sm overflow-hidden min-w-[60px]">
                     <div
                       className="h-full bg-accent-blue/50"
@@ -233,6 +242,7 @@ export default function CompliancePosture({ slug }: { slug: string }) {
                   <span className="font-mono text-[12px] text-muted-foreground w-[64px] text-right">
                     {a.totalObligated > 0 ? money(a.totalObligated) : '—'}
                   </span>
+                  </>)}
                   <span className="flex gap-1 w-[130px] shrink-0">
                     {a.roles.map((r) => (
                       <span
@@ -253,9 +263,10 @@ export default function CompliancePosture({ slug }: { slug: string }) {
               ))}
             </div>
             <p className="mt-2 font-mono text-[11px] text-muted leading-relaxed">
-              SPONSOR = granted the authorization · LEVERAGING = reusing someone else&apos;s ·
-              BUYS = actually obligating money. An agency that sponsors but doesn&apos;t buy is
-              the gap worth a call.
+              SPONSOR = granted the authorization · LEVERAGING = reusing someone else&apos;s
+              {data.awardsUnderReview
+                ? '. Which agencies buy from this vendor is under review.'
+                : ' · BUYS = actually obligating money. An agency that sponsors but doesn’t buy is the gap worth a call.'}
             </p>
           </div>
         )}

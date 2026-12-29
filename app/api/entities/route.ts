@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
+import { withoutUnverifiedAwards } from '@/lib/awards/hold'
 import { enforceRateLimit, RATE_LIMITS } from '@/lib/rate-limit'
 
 export async function GET(request: NextRequest) {
@@ -59,7 +60,7 @@ export async function GET(request: NextRequest) {
     const providingTo = JSON.parse(e.providingTo)
     const surveilling = JSON.parse(e.surveilling)
     return {
-      ...e,
+      ...withoutUnverifiedAwards(e),
       subTypes: JSON.parse(e.subTypes),
       alsoKnownAs: JSON.parse(e.alsoKnownAs),
       sources: JSON.parse(e.sources),

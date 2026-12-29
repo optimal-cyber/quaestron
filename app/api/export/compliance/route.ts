@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { apiRequireTier } from '@/lib/auth'
 import { parseQuery } from '@/lib/api/response'
+import { AWARDS_UNDER_REVIEW } from '@/lib/awards/hold'
 import { queryUniverse, type ComplianceRow } from '@/lib/compliance/universe'
 import { buildExport, exportResponse, cell, joinCell } from '@/lib/export/build'
 
@@ -58,7 +59,9 @@ export async function GET(request: Request) {
       ],
       caveats: [
         '"Assessment due" is the next FedRAMP annual assessment date, NOT a hard expiration. A FedRAMP authorization lapses only if the assessment is unmet.',
-        '"Total federal obligated" is blank where vendor enrichment has not run. Blank means UNKNOWN, not zero.',
+        result.awardsUnderReview
+          ? `"Total federal obligated" is blank for every vendor: ${AWARDS_UNDER_REVIEW}. Blank means UNKNOWN, not zero.`
+          : '"Total federal obligated" is blank where vendor enrichment has not run. Blank means UNKNOWN, not zero.',
         'A blank vendor slug means the authorization has not yet been resolved to a tracked vendor, so its spend cannot be joined.',
         result.total > result.rows.length
           ? `NOTE: ${result.total} rows matched but this export is capped at ${MAX_ROWS}. Narrow the filters for a complete set.`

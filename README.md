@@ -224,6 +224,7 @@ See `.env.example` for the annotated list. The essentials:
 |---|---|---|
 | `DATABASE_URL` | dev | Local SQLite path |
 | `TURSO_DATABASE_URL` / `TURSO_AUTH_TOKEN` | prod | Turso connection |
+| `AWARD_INGEST_ENABLED` | no | Must be `true` before any code writes federal awards. Off while award attribution is under review |
 | `AUTH_SECRET` | prod | Auth.js encryption — `openssl rand -base64 32` |
 | `RESEND_API_KEY` / `EMAIL_FROM` | optional | Magic-link sign-in |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | optional | Google sign-in |
@@ -258,7 +259,7 @@ See `.env.example` for the annotated list. The essentials:
 |---|---|---|
 | `/api/sync/surveillance-watch` | `0 6 * * *` | Entity/connection refresh |
 | `/api/cron/daily-sync` | `0 6 * * *` | FedRAMP + DISA ingest, then REALTIME/DAILY alert rules + daily digest |
-| `/api/cron/weekly-sync` | `0 7 * * 1` | Rotating vendor re-enrichment, then WEEKLY alert rules + weekly digest |
+| `/api/cron/weekly-sync` | `0 7 * * 1` | Rotating vendor re-enrichment (skipped unless `AWARD_INGEST_ENABLED=true`), then WEEKLY alert rules + weekly digest |
 
 ---
 

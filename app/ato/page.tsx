@@ -1,5 +1,6 @@
 'use client'
 
+import { AWARDS_UNDER_REVIEW } from '@/lib/awards/hold'
 import React, { useEffect, useState, useMemo, useCallback } from 'react'
 import TopNav from '@/components/layout/TopNav'
 import BottomBar from '@/components/layout/BottomBar'
@@ -157,6 +158,7 @@ export default function AtoPage() {
 
   // Contract Intel state
   const [contractIntelData, setContractIntelData] = useState<ContractIntelRow[]>([])
+  const [contractIntelUnderReview, setContractIntelUnderReview] = useState(false)
   const [contractIntelLoading, setContractIntelLoading] = useState(false)
   const [contractIntelSearch, setContractIntelSearch] = useState('')
 
@@ -231,7 +233,10 @@ export default function AtoPage() {
       setContractIntelLoading(true)
       fetch('/api/ato/contracts-intel')
         .then((r) => r.json())
-        .then((data) => setContractIntelData(data.contracts || []))
+        .then((data) => {
+          setContractIntelData(data.contracts || [])
+          setContractIntelUnderReview(Boolean(data.awardsUnderReview))
+        })
         .catch(console.error)
         .finally(() => setContractIntelLoading(false))
     }
@@ -784,9 +789,13 @@ export default function AtoPage() {
             filteredContractIntel.length === 0 && !contractIntelLoading ? (
               <div className="flex items-center justify-center h-full">
                 <div className="text-center max-w-md">
-                  <div className="font-mono text-accent-red text-lg tracking-[0.2em] mb-4">NO CONTRACT INTEL</div>
+                  <div className="font-mono text-accent-red text-lg tracking-[0.2em] mb-4">
+                    {contractIntelUnderReview ? AWARDS_UNDER_REVIEW : 'NO CONTRACT INTEL'}
+                  </div>
                   <p className="text-sm text-slate-400">
-                    ATO-related federal contract data has not been synced yet.
+                    {contractIntelUnderReview
+                      ? 'Contract awards are withheld until we have verified which vendor each belongs to.'
+                      : 'ATO-related federal contract data has not been synced yet.'}
                   </p>
                 </div>
               </div>

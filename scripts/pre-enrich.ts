@@ -1,5 +1,6 @@
 import 'dotenv/config'
 import { readFileSync } from 'node:fs'
+import { awardIngestEnabled } from '@/lib/awards/hold'
 import { syncVendor } from '@/lib/vendor/sync-vendor'
 import { resolveEntity } from '@/lib/match/aliases'
 import { RATE_LIMITS } from '@/lib/rate-limit'
@@ -89,6 +90,12 @@ async function main() {
     }
     console.log(`\n${known}/${list.length} already tracked; ${list.length - known} would be created.`)
     return
+  }
+
+  if (!awardIngestEnabled()) {
+    console.error('Award ingest is paused while attribution is under review. Nothing was fetched or written.')
+    console.error('--dry-run still works, to see which names are tracked.')
+    process.exit(1)
   }
 
   const started = Date.now()

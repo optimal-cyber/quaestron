@@ -1,5 +1,6 @@
 'use client'
 
+import { AWARDS_UNDER_REVIEW } from '@/lib/awards/hold'
 import { motion } from 'framer-motion'
 import { ENTITY_TYPE_COLORS, ENTITY_TYPE_LABELS, type EntityType } from '@/lib/types'
 import { useAppStore } from '@/lib/store'
@@ -75,6 +76,7 @@ interface EntityDetailData {
   sources: { url: string; title: string; domain: string; date?: string }[]
   connectionsFrom: Connection[]
   connectionsTo: Connection[]
+  awardsUnderReview?: boolean
   contracts: ContractItem[]
   connectionCount: number
   updatedAt: string
@@ -426,6 +428,14 @@ export default function EntityDetail({
             <div className="text-xs text-muted-foreground">
               {entity.alsoKnownAs.filter(Boolean).join(', ')}
             </div>
+          </div>
+        )}
+
+        {/* Agencies and investors are not award recipients */}
+        {entity.awardsUnderReview && entity.type !== 'GOVERNMENT' && entity.type !== 'INVESTOR' && (
+          <div className="border-t border-border pt-4">
+            <div className="text-[12px] font-mono tracking-wider text-muted mb-1 uppercase">Government Contracts</div>
+            <p className="text-xs text-muted-foreground">{AWARDS_UNDER_REVIEW}</p>
           </div>
         )}
 

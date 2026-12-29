@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/db'
+import { AWARD_ALERT_RULE_TYPES, awardIngestEnabled } from '@/lib/awards/hold'
 import { normalizeVendorName } from '@/lib/match/vendor-name'
 import {
   ENGINE_LIMITS,
@@ -151,6 +152,12 @@ export async function runAlertEngine(options: RunOptions): Promise<EngineResult>
     if (!isRuleType(rule.ruleType)) {
       result.rulesSkipped++
       result.errors.push(`rule ${rule.id}: unknown ruleType ${rule.ruleType}`)
+      continue
+    }
+
+    // Paused with award ingest: these would announce misattributed contracts.
+    if (!awardIngestEnabled() && AWARD_ALERT_RULE_TYPES.includes(rule.ruleType)) {
+      result.rulesSkipped++
       continue
     }
 

@@ -1,5 +1,6 @@
 'use client'
 
+import { AWARDS_UNDER_REVIEW } from '@/lib/awards/hold'
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { RISK_FLAG_LABELS, SET_ASIDE_LABELS } from '@/lib/compliance/shared'
@@ -58,6 +59,8 @@ function daysClass(days: number | null): string {
 export default function ComplianceClient() {
   const [rows, setRows] = useState<ComplianceRow[]>([])
   const [total, setTotal] = useState(0)
+  // Starts true so the obligations sort never flashes up before the first load.
+  const [awardsUnderReview, setAwardsUnderReview] = useState(true)
   const [page, setPage] = useState(1)
   const [loading, setLoading] = useState(true)
   const [facets, setFacets] = useState<Facets | null>(null)
@@ -98,6 +101,7 @@ export default function ComplianceClient() {
         if (res?.data) {
           setRows(res.data.rows)
           setTotal(res.data.total)
+          setAwardsUnderReview(Boolean(res.data.awardsUnderReview))
           setPage(res.data.page)
           if (res.data.facets) setFacets(res.data.facets)
           if (res.data.totals) setTotals(res.data.totals)
@@ -216,7 +220,7 @@ export default function ComplianceClient() {
           <Select value={sort} onChange={setSort} label="Sort">
             <option value="expiration">Soonest due</option>
             <option value="level">Highest level</option>
-            <option value="obligated">Most obligated</option>
+            {!awardsUnderReview && <option value="obligated">Most obligated</option>}
             <option value="vendor">Vendor A–Z</option>
           </Select>
           {activeFilters > 0 && (
@@ -354,7 +358,13 @@ export default function ComplianceClient() {
                   )}
                 </td>
                 <td className="px-3 py-2 font-mono text-[13px] text-foreground whitespace-nowrap">
-                  {row.entity ? money(row.entity.totalFederalObligated) : '—'}
+                  {!row.entity ? (
+                    '—'
+                  ) : row.entity.awardsUnderReview ? (
+                    <span className="text-[12px] text-muted">{AWARDS_UNDER_REVIEW}</span>
+                  ) : (
+                    money(row.entity.totalFederalObligated)
+                  )}
                 </td>
                 <td className={`px-3 py-2 font-mono text-[12px] whitespace-nowrap ${daysClass(row.daysRemaining)}`}>
                   {row.daysRemaining !== null
@@ -496,11 +506,12 @@ function InsightCards({
         )}
       </Card>
 
-      <Card title="Whitespace" hint="authorized, $0 obligated">
+      <Card title="Whitespace" hint={insights.awardsUnderReview ? 'paused' : 'authorized, $0 obligated'}>
         {insights.whitespace.length === 0 ? (
           <Empty>
-            None found. Requires vendor enrichment to have run — an un-enriched vendor has
-            unknown spend, not zero.
+            {insights.awardsUnderReview
+              ? `${AWARDS_UNDER_REVIEW}. This list returns once awards are verified.`
+              : 'None found. Requires vendor enrichment to have run — an un-enriched vendor has unknown spend, not zero.'}
           </Empty>
         ) : (
           insights.whitespace.slice(0, 5).map((w, i) => (

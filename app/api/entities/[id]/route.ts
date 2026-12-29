@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
+import { awardsVerified, withoutUnverifiedAwards } from '@/lib/awards/hold'
 
 export async function GET(
   request: NextRequest,
@@ -57,7 +58,16 @@ export async function GET(
   }
 
   return NextResponse.json({
-    ...entity,
+    ...withoutUnverifiedAwards(entity),
+    contracts: awardsVerified(entity.id) ? entity.contracts : [],
+    connectionsFrom: entity.connectionsFrom.map((c) => ({
+      ...c,
+      targetEntity: withoutUnverifiedAwards(c.targetEntity),
+    })),
+    connectionsTo: entity.connectionsTo.map((c) => ({
+      ...c,
+      sourceEntity: withoutUnverifiedAwards(c.sourceEntity),
+    })),
     subTypes: JSON.parse(entity.subTypes),
     alsoKnownAs: JSON.parse(entity.alsoKnownAs),
     sources: JSON.parse(entity.sources),

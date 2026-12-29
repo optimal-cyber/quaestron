@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
+import { awardsVerified } from '@/lib/awards/hold'
 
 export async function GET(request: NextRequest) {
+  if (!awardsVerified()) {
+    return NextResponse.json({ contracts: [], total: null, awardsUnderReview: true })
+  }
+
   try {
     const sp = request.nextUrl.searchParams
     const agency = sp.get('agency')
@@ -42,7 +47,7 @@ export async function GET(request: NextRequest) {
       prisma.federalContract.count({ where }),
     ])
 
-    return NextResponse.json({ contracts, total, page, limit })
+    return NextResponse.json({ contracts, total, page, limit, awardsUnderReview: false })
   } catch (error) {
     console.error('[ATO] Error fetching ATO-relevant contracts:', error)
     return NextResponse.json(

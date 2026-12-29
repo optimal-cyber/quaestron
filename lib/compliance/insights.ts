@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/db'
+import { awardsVerified, withoutUnverifiedAwards } from '@/lib/awards/hold'
 import { cleanAgency, daysUntil, isAuthorized, levelRank, safeJsonArray } from './shared'
 
 /**
@@ -49,6 +50,8 @@ export interface ComplianceInsights {
   smallBusinessAuthorizations: SmallBusinessAuthorization[]
   whitespace: WhitespaceRow[]
   newlyAuthorized: NewlyAuthorized[]
+  /** Totals are null and whitespace is empty until awards are verified. */
+  awardsUnderReview: boolean
   params: { expiringWindowDays: number; newlyAuthorizedWindowDays: number }
   generatedAt: string
 }
@@ -71,6 +74,7 @@ export async function buildInsights(options?: {
 
   const entitySelect = {
     select: {
+      id: true,
       slug: true,
       name: true,
       businessSize: true,
@@ -181,7 +185,7 @@ export async function buildInsights(options?: {
       impactLevel: r.impactLevel,
       setAsides,
       businessSize: r.entity.businessSize ?? (r.smallBusiness ? 'SMALL' : null),
-      totalFederalObligated: r.entity.totalFederalObligated,
+      totalFederalObligated: withoutUnverifiedAwards(r.entity).totalFederalObligated,
       source: 'fedramp',
     })
   }
@@ -196,7 +200,7 @@ export async function buildInsights(options?: {
       impactLevel: r.impactLevel,
       setAsides,
       businessSize: r.entity.businessSize,
-      totalFederalObligated: r.entity.totalFederalObligated,
+      totalFederalObligated: withoutUnverifiedAwards(r.entity).totalFederalObligated,
       source: 'dod-pa',
     })
   }
@@ -226,7 +230,9 @@ export async function buildInsights(options?: {
   // meaning UNKNOWN. Treating null as zero would list every vendor the
   // enrichment pass hasn't reached yet — including primes with billions in
   // obligations — as having won nothing.
-  const hasSpendData = (e: { vendorSyncedAt: Date | null }) => e.vendorSyncedAt !== null
+  // An unverified total is just as unknown.
+  const hasSpendData = (e: { id: string; vendorSyncedAt: Date | null }) =>
+    awardsVerified(e.id) && e.vendorSyncedAt !== null
 
   const whitespace: WhitespaceRow[] = []
   for (const r of fedrampAuthorized) {
@@ -288,6 +294,7 @@ export async function buildInsights(options?: {
     smallBusinessAuthorizations: smallBusinessAuthorizations.slice(0, limit),
     whitespace: whitespace.slice(0, limit),
     newlyAuthorized,
+    awardsUnderReview: !awardsVerified(),
     params: { expiringWindowDays, newlyAuthorizedWindowDays: newWindowDays },
     generatedAt: now.toISOString(),
   }

@@ -84,6 +84,7 @@ interface EntityDetailData {
       headquartersCountry?: { name: string; alpha2: string; latitude: number; longitude: number } | null
     }
   }>
+  awardsUnderReview?: boolean
   contracts: Array<{
     id: string
     description: string | null
