@@ -18,6 +18,7 @@ Award figures stay hidden until the repair has run on production and been checke
 - SAM records are accepted only on exact UEI, CAGE or legal name.
 - Authorizations are looked up by `entityId` only. Ring no longer shows
   RingCentral's.
+- A vendor with no SAM record on file now reads "Not checked", not "NOT FOUND".
 
 ### Added
 - `lib/curated/recipients.ts` and `recipient-ueis.json`: which registrants each
