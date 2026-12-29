@@ -27,6 +27,7 @@
     "backfill:hq": "tsx scripts/backfill-hq.ts",
     "fix:disa-log": "tsx scripts/consolidate-disa-log.ts",
     "users": "tsx scripts/users.ts",
+    "fix:types": "tsx scripts/fix-entity-types.ts",
     "curated:investments": "tsx scripts/curated-investments.ts"
   },
   "prisma": {

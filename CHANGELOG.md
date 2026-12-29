@@ -15,6 +15,10 @@ All notable changes to Iron Echelon. Newest first.
 - New-contract and SBIR alerts are paused, and earlier ones hidden.
 
 ### Fixed
+- The nightly Surveillance Watch sync no longer undoes hand-corrected entity
+  types (`lib/curated/entity-types.ts`, written by `npm run fix:types`).
+- `/data` and `/funders` say "under review" for funding figures derived from
+  awards, instead of showing 0 or dropping the section.
 - Award searches stopped at a hardcoded 2026-12-31. They now run through today.
 
 ---

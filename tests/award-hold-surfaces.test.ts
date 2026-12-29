@@ -165,6 +165,8 @@ describe('what does not come from awards stays visible', () => {
     const f = await json(await funders())
     expect(f.funding.privateTotal).toBe(5_250_000)
     expect(f.funding.governmentTotal).toBeNull()
+    expect(f.funding.totalFunding).toBeNull()
+    expect(f.funding.fundedVendorCount).toBeNull()
   })
 
   it('keeps authorizations and does not rank vendors by hidden dollars', async () => {
@@ -172,5 +174,12 @@ describe('what does not come from awards stays visible', () => {
     const v = await json(await vendors(get('/api/vendors?sort=obligated')))
     const names = v.vendors.map((x: { name: string }) => x.name)
     expect(names).toEqual([...names].sort())
+  })
+})
+
+describe('funding round count on /data', () => {
+  it('is unknown while under review, not 0', async () => {
+    // Production held 770 rounds, all government, and published "0".
+    expect((await buildCoverageStats()).relationships.fundingRounds).toBeNull()
   })
 })
