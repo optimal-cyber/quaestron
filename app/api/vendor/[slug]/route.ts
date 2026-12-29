@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
+import { awardIngestEnabled } from '@/lib/awards/hold'
 import { syncVendor } from '@/lib/vendor/sync-vendor'
 import { buildDossier } from '@/lib/vendor/build-dossier'
 import { withTimeout } from '@/lib/http/fetch-with-retry'
@@ -25,7 +26,8 @@ export async function GET(
   const { slug } = await params
   const sp = request.nextUrl.searchParams
   const nameParam = sp.get('name') || undefined
-  let allowSync = sp.get('sync') !== '0'
+  // While award ingest is paused a live build has nothing trustworthy to add.
+  let allowSync = sp.get('sync') !== '0' && awardIngestEnabled()
 
   let entity = await prisma.entity.findFirst({
     where: { OR: [{ slug }, { id: slug }] },

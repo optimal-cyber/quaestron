@@ -1,6 +1,8 @@
 import 'dotenv/config'
 import { PrismaClient } from '../app/generated/prisma/client'
 import { PrismaLibSql } from '@prisma/adapter-libsql'
+import { awardIngestEnabled } from '../lib/awards/hold'
+import { awardSearchEndDate } from '../lib/awards/window'
 
 const url = process.env.TURSO_DATABASE_URL || 'file:dev.db'
 const authToken = process.env.TURSO_AUTH_TOKEN
@@ -61,7 +63,7 @@ async function searchContracts(keyword: string): Promise<USASpendingResult[]> {
         filters: {
           keywords: [keyword],
           award_type_codes: ['A', 'B', 'C', 'D'], // Contract types
-          time_period: [{ start_date: '2020-01-01', end_date: '2026-12-31' }],
+          time_period: [{ start_date: '2020-01-01', end_date: awardSearchEndDate() }],
         },
         fields: [
           'Award ID',
@@ -117,6 +119,11 @@ async function findOrCreateAgency(agencyName: string): Promise<string | null> {
 }
 
 async function main() {
+  if (!awardIngestEnabled()) {
+    console.error('Award ingest is paused while attribution is under review. Nothing was fetched or written.')
+    process.exit(1)
+  }
+
   console.log('🔍 Fetching government contracts from USAspending.gov...\n')
 
   let totalContracts = 0

@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/db'
+import { AWARD_ALERT_RULE_TYPES, awardIngestEnabled } from '@/lib/awards/hold'
 import { limitsFor, type Frequency } from './types'
 import { emailConfigured, sendDigest, type DigestEvent } from './email'
 import type { Tier } from '@/lib/auth'
@@ -43,6 +44,8 @@ export async function sendDigests(cadence: 'DAILY' | 'WEEKLY'): Promise<DigestRe
   const pending = await prisma.alertEvent.findMany({
     where: {
       emailedAt: null,
+      // Events recorded before the pause quote the same unverified awards.
+      ...(awardIngestEnabled() ? {} : { ruleType: { notIn: [...AWARD_ALERT_RULE_TYPES] } }),
       rule: { channel: 'EMAIL', frequency: cadence, active: true },
     },
     orderBy: { createdAt: 'desc' },

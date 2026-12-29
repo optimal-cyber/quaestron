@@ -6,6 +6,7 @@ import BottomBar from '@/components/layout/BottomBar'
 import SearchCommand from '@/components/layout/SearchCommand'
 import ExportButton from '@/components/ExportButton'
 import { useAppStore } from '@/lib/store'
+import { AWARDS_UNDER_REVIEW } from '@/lib/awards/hold'
 
 interface ContractRow {
   id: string
@@ -85,6 +86,7 @@ export default function ContractsPage() {
   const [connections, setConnections] = useState<ConnectionRow[]>([])
   const [sbirContracts, setSbirContracts] = useState<SbirRow[]>([])
   const [sbirStats, setSbirStats] = useState<SbirStats | null>(null)
+  const [awardsUnderReview, setAwardsUnderReview] = useState(false)
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
   const [tab, setTab] = useState<TabType>('contracts')
@@ -103,8 +105,9 @@ export default function ContractsPage() {
         setConnections(connData.connections || [])
         setSbirContracts(sbirData.contracts || [])
         setSbirStats(sbirData.stats || null)
-        // Auto-switch to tab with data
-        if ((!contractData.contracts || contractData.contracts.length === 0)) {
+        setAwardsUnderReview(Boolean(contractData.awardsUnderReview))
+        // Auto-switch to tab with data, unless the tab has a hold notice to show
+        if (!contractData.awardsUnderReview && (!contractData.contracts || contractData.contracts.length === 0)) {
           if (sbirData.contracts?.length > 0) setTab('sbir')
           else if (connData.connections?.length > 0) setTab('investments')
         }
@@ -171,7 +174,7 @@ export default function ContractsPage() {
             <p className="text-sm text-slate-400">
               Federal contract awards, SBIR/STTR research grants, and investment relationships.
             </p>
-            <ExportButton endpoint="/api/export/contracts" />
+            {!loading && !awardsUnderReview && <ExportButton endpoint="/api/export/contracts" />}
           </div>
 
           {/* Tabs */}
@@ -184,7 +187,7 @@ export default function ContractsPage() {
                   : 'text-muted hover:text-foreground'
               }`}
             >
-              GOV CONTRACTS ({contracts.length})
+              GOV CONTRACTS{awardsUnderReview ? '' : ` (${contracts.length})`}
             </button>
             <button
               onClick={() => setTab('sbir')}
@@ -194,7 +197,7 @@ export default function ContractsPage() {
                   : 'text-muted hover:text-foreground'
               }`}
             >
-              SBIR / STTR ({sbirStats?.totalAwards || 0})
+              SBIR / STTR{awardsUnderReview ? '' : ` (${sbirStats?.totalAwards || 0})`}
             </button>
             <button
               onClick={() => setTab('investments')}
@@ -209,7 +212,7 @@ export default function ContractsPage() {
           </div>
 
           {/* Stats per tab */}
-          {tab === 'contracts' ? (
+          {awardsUnderReview && tab !== 'investments' ? null : tab === 'contracts' ? (
             <div className="flex flex-wrap gap-4 md:gap-6 mb-4">
               <div>
                 <span className="font-mono text-lg text-accent-red">{contracts.length}</span>
@@ -352,6 +355,16 @@ export default function ContractsPage() {
               {Array.from({ length: 10 }).map((_, i) => (
                 <div key={i} className="h-10 bg-surface rounded animate-pulse" />
               ))}
+            </div>
+          ) : awardsUnderReview && tab !== 'investments' ? (
+            <div className="flex items-center justify-center h-full p-6">
+              <div className="text-center max-w-md">
+                <div className="font-mono text-foreground text-lg mb-3">{AWARDS_UNDER_REVIEW}</div>
+                <p className="text-sm text-slate-400 leading-relaxed">
+                  We are re-verifying which federal contracts and SBIR/STTR awards belong to which
+                  vendor. Awards and totals are withheld until that is complete.
+                </p>
+              </div>
             </div>
           ) : tab === 'contracts' ? (
             contracts.length === 0 ? (

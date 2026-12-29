@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/db'
+import { awardsVerified, withoutUnverifiedAwards } from '@/lib/awards/hold'
 import { cleanAgency, daysUntil, isAuthorized, levelRank, safeJsonArray } from './shared'
 
 /**
@@ -47,6 +48,7 @@ export interface ComplianceRow {
     setAsides: string[]
     riskFlags: string[]
     totalFederalObligated: number | null
+    awardsUnderReview: boolean
   } | null
 }
 
@@ -73,6 +75,7 @@ export interface UniverseResult {
   limit: number
   /** True when the pre-merge cap was hit and results may be incomplete. */
   truncated: boolean
+  awardsUnderReview: boolean
 }
 
 /** Guard against an unbounded in-memory merge; surfaced as `truncated`. */
@@ -205,7 +208,8 @@ export async function queryUniverse(filters: UniverseFilters): Promise<UniverseR
           businessSize: e.businessSize,
           setAsides: safeJsonArray(e.setAsides),
           riskFlags: safeJsonArray(e.riskFlags),
-          totalFederalObligated: e.totalFederalObligated,
+          totalFederalObligated: withoutUnverifiedAwards(e).totalFederalObligated,
+          awardsUnderReview: !awardsVerified(e.id),
         }
       : null
 
@@ -250,7 +254,9 @@ export async function queryUniverse(filters: UniverseFilters): Promise<UniverseR
     })),
   ]
 
-  const sort = filters.sort ?? 'expiration'
+  // Ranking by a hidden total would reveal it, so that sort falls back.
+  const sort =
+    filters.sort === 'obligated' && !awardsVerified() ? 'expiration' : filters.sort ?? 'expiration'
   rows.sort((a, b) => {
     switch (sort) {
       case 'vendor':
@@ -276,6 +282,7 @@ export async function queryUniverse(filters: UniverseFilters): Promise<UniverseR
     page,
     limit,
     truncated: fedrampRows.length >= MAX_SCAN || dodRows.length >= MAX_SCAN,
+    awardsUnderReview: !awardsVerified(),
   }
 }
 

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
+import { awardIngestEnabled } from '@/lib/awards/hold'
 import { syncVendor } from '@/lib/vendor/sync-vendor'
 import { requireCronRequest } from '@/lib/admin-auth'
 import { runAlertEngine } from '@/lib/alerts/engine'
@@ -11,6 +12,9 @@ import { sendDigests } from '@/lib/alerts/digest'
  * manual-only). Bounded per invocation for Vercel timeout budgets; processes
  * the stalest vendors first so successive weeks rotate through the universe.
  * Guarded by CRON_SECRET (Bearer), matching the daily-sync cron.
+ *
+ * While AWARD_INGEST_ENABLED is off the vendor refresh is skipped and only the
+ * weekly alerts and digest run.
  */
 
 export const maxDuration = 300
@@ -25,8 +29,10 @@ export async function POST(request: NextRequest) {
   const staleBefore = new Date()
   staleBefore.setDate(staleBefore.getDate() - staleAfterDays)
 
+  const ingestAwards = awardIngestEnabled()
+
   // Real vendors only (exclude agencies, investors); stalest first (nulls first).
-  const vendors = await prisma.entity.findMany({
+  const vendors = !ingestAwards ? [] : await prisma.entity.findMany({
     where: {
       type: { notIn: ['GOVERNMENT', 'INVESTOR'] },
       OR: [{ vendorSyncedAt: null }, { vendorSyncedAt: { lt: staleBefore } }],
@@ -51,7 +57,8 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  await prisma.atoSyncLog.upsert({
+  // No log entry for a skipped refresh: /data would report it as fresh.
+  if (ingestAwards) await prisma.atoSyncLog.upsert({
     where: { source: 'weekly-sync' },
     create: {
       source: 'weekly-sync', lastSyncAt: new Date(),
@@ -85,7 +92,10 @@ export async function POST(request: NextRequest) {
   }
 
   return NextResponse.json({
-    message: 'Weekly vendor sync complete',
+    message: ingestAwards
+      ? 'Weekly vendor sync complete'
+      : 'Vendor sync skipped: award ingest is paused. Alerts and digest ran.',
+    awardIngestPaused: !ingestAwards,
     processed: vendors.length,
     refreshed,
     failed,

@@ -1,5 +1,6 @@
 import type Anthropic from '@anthropic-ai/sdk'
 import { prisma } from '@/lib/db'
+import { AWARDS_UNDER_REVIEW, awardsVerified, NON_GOVERNMENT_ROUNDS } from '@/lib/awards/hold'
 import { buildCrosswalk } from '@/lib/compliance/crosswalk'
 import { queryUniverse } from '@/lib/compliance/universe'
 import { safeJsonArray } from '@/lib/compliance/shared'
@@ -31,6 +32,9 @@ interface ToolEnvelope {
 function money(v: number | null | undefined): number | null {
   return v === null || v === undefined ? null : v
 }
+
+/** Sent in place of award figures, worded so the model repeats it. */
+const REVIEW_CAVEAT = `${AWARDS_UNDER_REVIEW}. Quaestron is re-verifying which federal awards belong to which vendor, so contracts, SBIR/STTR awards, obligation totals and buying agencies are withheld. Tell the user exactly that. Do not state or imply an amount, a count, zero, or that the vendor has no federal work.`
 
 // ─── Schemas ───────────────────────────────────────────────────────
 
@@ -256,7 +260,10 @@ async function getEntityProfile(input: { slug: string }): Promise<ToolEnvelope> 
         : null,
     },
     spendDataAvailable: crosswalk.spendDataAvailable,
-    spendCaveat: crosswalk.spendDataAvailable
+    awardsUnderReview: crosswalk.awardsUnderReview,
+    spendCaveat: crosswalk.awardsUnderReview
+      ? REVIEW_CAVEAT
+      : crosswalk.spendDataAvailable
       ? null
       : 'Vendor enrichment has not run for this entity. Federal obligation totals are UNKNOWN, not zero. Do not state or imply this vendor has won no federal work.',
     sbir: crosswalk.sbir,
@@ -278,6 +285,15 @@ async function listContracts(input: {
     const entity = await resolveEntity(input.entitySlug)
     if (!entity) return notFound(input.entitySlug, 'Contract')
     entityId = entity.id
+  }
+
+  if (!awardsVerified(entityId)) {
+    return {
+      dataset: 'Contract (USASpending.gov awards + SBIR/STTR)',
+      available: false,
+      awardsUnderReview: true,
+      caveat: REVIEW_CAVEAT,
+    }
   }
 
   const since = input.since ? new Date(input.since) : null
@@ -343,6 +359,8 @@ async function listAuthorizations(input: {
     matchingTotal: result.total,
     returned: result.rows.length,
     truncated: result.total > result.rows.length,
+    awardsUnderReview: result.awardsUnderReview,
+    spendCaveat: result.awardsUnderReview ? REVIEW_CAVEAT : null,
     dateCaveat:
       'Dates are next annual assessment due dates, not hard expirations. FedRAMP authorizations lapse only if the assessment is unmet.',
     authorizations: result.rows.map((r) => ({
@@ -366,8 +384,10 @@ async function getFunding(input: { entitySlug: string }): Promise<ToolEnvelope> 
   const entity = await resolveEntity(input.entitySlug)
   if (!entity) return notFound(input.entitySlug, 'FundingRound')
 
+  // Government rounds are sums of award rows, so they are held with them.
+  const showGovernment = awardsVerified(entity.id)
   const rounds = await prisma.fundingRound.findMany({
-    where: { entityId: entity.id },
+    where: { entityId: entity.id, ...(showGovernment ? {} : NON_GOVERNMENT_ROUNDS) },
     orderBy: { date: 'desc' },
     take: 50,
   })
@@ -383,7 +403,9 @@ async function getFunding(input: { entitySlug: string }): Promise<ToolEnvelope> 
     dataset: 'FundingRound (Apollo.io private funding + government award aggregates)',
     vendor: entity.name,
     roundCount: rounds.length,
-    governmentTotal,
+    governmentTotal: showGovernment ? governmentTotal : null,
+    awardsUnderReview: !showGovernment,
+    governmentCaveat: showGovernment ? null : REVIEW_CAVEAT,
     privateTotal,
     available: rounds.length > 0,
     caveat:
@@ -519,7 +541,9 @@ function summarize(name: string, input: Record<string, unknown>, result: ToolEnv
         ? `profile "${input.slug}" → not tracked`
         : `profile "${input.slug}" → ${(result.authorizations as { summary?: { total?: number } })?.summary?.total ?? 0} authorizations`
     case 'list_contracts':
-      return `contracts${input.entitySlug ? ` for ${input.entitySlug}` : ''} → ${count ?? 0}`
+      return `contracts${input.entitySlug ? ` for ${input.entitySlug}` : ''} → ${
+        result.awardsUnderReview ? 'under review' : count ?? 0
+      }`
     case 'list_authorizations':
       return `authorizations${input.level ? ` at ${input.level}` : ''} → ${result.matchingTotal ?? 0} matching`
     case 'get_funding':

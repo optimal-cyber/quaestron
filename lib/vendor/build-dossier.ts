@@ -11,6 +11,7 @@
  */
 
 import { prisma } from '@/lib/db'
+import { awardsVerified, NON_GOVERNMENT_ROUNDS } from '@/lib/awards/hold'
 
 type EntityRecord = NonNullable<Awaited<ReturnType<typeof prisma.entity.findUnique>>>
 
@@ -31,6 +32,8 @@ export interface AgencyBreakdownRow {
 }
 
 export interface VendorDossier {
+  /** True while award figures are withheld: every one below is then null or empty. */
+  awardsUnderReview: boolean
   identity: {
     id: string
     name: string
@@ -73,21 +76,21 @@ export interface VendorDossier {
     emass: { systemName: string; component: string; authorizationType: string; expirationDate: string | null }[]
   }
   pastPerformance: {
-    totalObligated: number
+    totalObligated: number | null
     primaryAgency: string | null
     agencyBreakdown: AgencyBreakdownRow[]
     topContracts: { id: string; description: string | null; value: number | null; agency: string | null; awardDate: string | null }[]
-    contractCount: number
+    contractCount: number | null
   }
   sbir: {
-    totalAwards: number
-    totalValue: number
+    totalAwards: number | null
+    totalValue: number | null
     byPhase: Record<string, { count: number; value: number }>
     recent: { id: string; title: string | null; program: string | null; phase: string | null; agency: string | null; year: number | null; value: number | null }[]
   }
   funding: {
     rounds: { id: string; roundName: string | null; roundType: string | null; amount: number | null; date: string | null; source: string | null; provider: string | null }[]
-    governmentTotal: number
+    governmentTotal: number | null
     privateTotal: number
     fundedBy: { id: string | undefined; name: string; country?: string }[]
   }
@@ -114,6 +117,7 @@ export async function buildDossier(entityId: string): Promise<VendorDossier | nu
   if (!entity) return null
 
   const nameKey = matchName(entity)
+  const showAwards = awardsVerified(entity.id)
 
   const [
     sam,
@@ -144,19 +148,22 @@ export async function buildDossier(entityId: string): Promise<VendorDossier | nu
       where: { systemName: { contains: nameKey } },
       take: 25,
     }),
-    prisma.contract.findMany({
+    !showAwards ? [] : prisma.contract.findMany({
       where: { entityId: entity.id, sbirProgram: null },
       include: { agency: { select: { name: true } } },
       orderBy: { value: 'desc' },
       take: 10,
     }),
-    prisma.contract.findMany({
+    !showAwards ? [] : prisma.contract.findMany({
       where: { entityId: entity.id, sbirProgram: { not: null } },
       include: { agency: { select: { name: true } } },
       orderBy: { awardDate: 'desc' },
       take: 200,
     }),
-    prisma.fundingRound.findMany({ where: { entityId: entity.id }, orderBy: { date: 'desc' } }),
+    prisma.fundingRound.findMany({
+      where: { entityId: entity.id, ...(showAwards ? {} : NON_GOVERNMENT_ROUNDS) },
+      orderBy: { date: 'desc' },
+    }),
     prisma.connection.findMany({
       where: { targetEntityId: entity.id, connectionType: { in: ['INVESTED_IN', 'FUNDED_BY'] } },
       include: { sourceEntity: { include: { headquartersCountry: { select: { name: true } } } } },
@@ -206,6 +213,7 @@ export async function buildDossier(entityId: string): Promise<VendorDossier | nu
   const samActive = Boolean(samStatus && samStatus.toLowerCase() === 'active')
 
   return {
+    awardsUnderReview: !showAwards,
     identity: {
       id: entity.id,
       name: entity.name,
@@ -260,9 +268,9 @@ export async function buildDossier(entityId: string): Promise<VendorDossier | nu
       })),
     },
     pastPerformance: {
-      totalObligated: entity.totalFederalObligated || 0,
-      primaryAgency: entity.primaryAgency,
-      agencyBreakdown: jsonArray<AgencyBreakdownRow>(entity.agencyBreakdown),
+      totalObligated: showAwards ? entity.totalFederalObligated : null,
+      primaryAgency: showAwards ? entity.primaryAgency : null,
+      agencyBreakdown: showAwards ? jsonArray<AgencyBreakdownRow>(entity.agencyBreakdown) : [],
       topContracts: contracts.map((c) => ({
         id: c.id,
         description: c.description,
@@ -270,11 +278,11 @@ export async function buildDossier(entityId: string): Promise<VendorDossier | nu
         agency: c.agency?.name ?? null,
         awardDate: c.awardDate ? c.awardDate.toISOString() : null,
       })),
-      contractCount: contracts.length,
+      contractCount: showAwards ? contracts.length : null,
     },
     sbir: {
-      totalAwards: sbirContracts.length,
-      totalValue: sbirValue,
+      totalAwards: showAwards ? sbirContracts.length : null,
+      totalValue: showAwards ? sbirValue : null,
       byPhase,
       recent: sbirContracts.slice(0, 10).map((c) => ({
         id: c.id,
@@ -296,7 +304,7 @@ export async function buildDossier(entityId: string): Promise<VendorDossier | nu
         source: r.source,
         provider: r.provider,
       })),
-      governmentTotal: govTotal,
+      governmentTotal: showAwards ? govTotal : null,
       privateTotal: privTotal,
       fundedBy: fundedByConnections.map((c) => ({
         id: c.sourceEntity?.id,

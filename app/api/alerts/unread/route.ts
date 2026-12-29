@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/db'
+import { AWARD_ALERT_RULE_TYPES, awardIngestEnabled } from '@/lib/awards/hold'
 import { getSessionUser } from '@/lib/auth'
 import { ok } from '@/lib/api/response'
 
@@ -12,7 +13,12 @@ export async function GET() {
   if (!user) return ok({ unreadCount: 0, authenticated: false })
 
   const unreadCount = await prisma.alertEvent.count({
-    where: { userId: user.id, readAt: null },
+    where: {
+      userId: user.id,
+      readAt: null,
+      // Must match the inbox, or the badge counts alerts the user cannot open.
+      ...(awardIngestEnabled() ? {} : { NOT: { ruleType: { in: [...AWARD_ALERT_RULE_TYPES] } } }),
+    },
   })
 
   return ok({ unreadCount, authenticated: true })

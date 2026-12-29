@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, beforeEach } from 'vitest'
+import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest'
 import { prisma } from '@/lib/db'
 import { buildTargetIndex } from './evaluators'
 import { expiryBucket, limitsFor, parseParams, ENGINE_LIMITS } from './types'
@@ -46,6 +46,8 @@ beforeAll(async () => {
 
 /** Fresh rules, events, and snapshots per test; the entity/user persist. */
 beforeEach(async () => {
+  // Contract and SBIR rules are paused unless award ingest is on.
+  vi.stubEnv('AWARD_INGEST_ENABLED', 'true')
   await prisma.alertEvent.deleteMany({})
   await prisma.alertRule.deleteMany({})
   await prisma.watchlistItem.deleteMany({})

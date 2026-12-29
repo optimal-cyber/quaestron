@@ -49,6 +49,7 @@ export async function POST(
       counts: result.counts,
       riskFlags: result.riskFlags,
       errors: result.errors,
+      awardIngestPaused: result.awardIngestPaused,
     })
   } catch (err) {
     return NextResponse.json(

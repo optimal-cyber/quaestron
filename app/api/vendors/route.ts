@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
+import { awardIngestEnabled, awardsVerified, withoutUnverifiedAwards } from '@/lib/awards/hold'
 import { enforceRateLimit, RATE_LIMITS } from '@/lib/rate-limit'
 
 /**
@@ -27,12 +28,15 @@ export async function GET(request: NextRequest) {
   if (size) where.businessSize = size
   if (hasRisk) where.riskFlags = { not: '[]' }
 
+  // Ranking by a hidden total would still reveal it.
   const orderBy =
-    sort === 'name'
+    sort === 'name' || (sort === 'obligated' && !awardsVerified())
       ? { name: 'asc' as const }
       : sort === 'recent'
       ? { vendorSyncedAt: 'desc' as const }
-      : { totalFederalObligated: 'desc' as const }
+      : awardsVerified()
+      ? { totalFederalObligated: 'desc' as const }
+      : { name: 'asc' as const }
 
   const [rows, total] = await Promise.all([
     prisma.entity.findMany({
@@ -41,7 +45,7 @@ export async function GET(request: NextRequest) {
       skip,
       take: limit,
       select: {
-        name: true, slug: true, type: true, businessSize: true,
+        id: true, name: true, slug: true, type: true, businessSize: true,
         setAsides: true, riskFlags: true, primaryAgency: true,
         totalFederalObligated: true, vendorSyncedAt: true,
         headquartersCountry: { select: { alpha2: true, name: true } },
@@ -50,7 +54,7 @@ export async function GET(request: NextRequest) {
     prisma.entity.count({ where }),
   ])
 
-  const vendors = rows.map((r) => ({
+  const vendors = rows.map(withoutUnverifiedAwards).map((r) => ({
     name: r.name,
     slug: r.slug,
     type: r.type,
@@ -59,11 +63,12 @@ export async function GET(request: NextRequest) {
     riskFlags: safeArr(r.riskFlags),
     primaryAgency: r.primaryAgency,
     totalFederalObligated: r.totalFederalObligated,
+    awardsUnderReview: r.awardsUnderReview,
     enriched: Boolean(r.vendorSyncedAt),
     country: r.headquartersCountry,
   }))
 
-  return NextResponse.json({ vendors, total, page, limit }, { headers: limited.headers })
+  return NextResponse.json({ vendors, total, page, limit, liveBuildAvailable: awardIngestEnabled() }, { headers: limited.headers })
 }
 
 function safeArr(v: string | null): string[] {

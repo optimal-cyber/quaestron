@@ -5,6 +5,7 @@ import WatchButton from '@/components/WatchButton'
 import CompliancePosture from '@/components/panels/CompliancePosture'
 import AskAnalystButton from '@/components/AskAnalystButton'
 import ExportButton from '@/components/ExportButton'
+import { AWARDS_UNDER_REVIEW, obligatedLabel } from '@/lib/awards/hold'
 
 function fmt(value: number | null | undefined): string {
   const v = value || 0
@@ -126,8 +127,8 @@ export default function VendorDossier({ d }: { d: Dossier }) {
           <Stat label="UEI" value={<span className="text-sm">{d.identity.uei || '—'}</span>} />
           <Stat label="CAGE" value={<span className="text-sm">{d.identity.cageCode || '—'}</span>} />
           <Stat label="Active Authorizations" value={d.responsibility.activeAuthorizations} tone={d.responsibility.activeAuthorizations > 0 ? 'accent-green' : 'muted'} />
-          <Stat label="Federal Obligated" value={fmt(d.pastPerformance.totalObligated)} tone="accent-blue" />
-          <Stat label="SBIR/STTR Awards" value={d.sbir.totalAwards} tone={d.sbir.totalAwards > 0 ? 'accent-gold' : 'muted'} />
+          <Stat label="Federal Obligated" value={d.awardsUnderReview ? <span className="text-sm">{AWARDS_UNDER_REVIEW}</span> : obligatedLabel(d.pastPerformance.totalObligated, false)} tone={d.awardsUnderReview ? 'muted' : 'accent-blue'} />
+          <Stat label="SBIR/STTR Awards" value={d.sbir.totalAwards ?? <span className="text-sm">Under review</span>} tone={(d.sbir.totalAwards ?? 0) > 0 ? 'accent-gold' : 'muted'} />
         </div>
         {d.responsibility.naics.length > 0 && (
           <div className="mt-4 text-[13px] font-mono text-muted-foreground">
@@ -140,6 +141,17 @@ export default function VendorDossier({ d }: { d: Dossier }) {
           authorization list this section used to render: same source data, plus
           the timeline, assessment countdowns, and agency leverage map. */}
       <CompliancePosture slug={d.identity.slug} />
+
+      {d.awardsUnderReview && (
+        <Section title="Federal Past Performance" hint="USAspending.gov · SBIR.gov">
+          <p className="text-[13px] font-mono text-foreground">{AWARDS_UNDER_REVIEW}</p>
+          <p className="mt-1 text-[13px] text-muted-foreground leading-relaxed">
+            We are re-verifying which federal awards belong to this vendor. Contracts, SBIR/STTR
+            awards and obligation totals are withheld until that is done. This does not mean the
+            vendor has none.
+          </p>
+        </Section>
+      )}
 
       {/* Federal past performance by agency */}
       {(d.pastPerformance.agencyBreakdown.length > 0 || d.pastPerformance.topContracts.length > 0) && (
@@ -174,7 +186,7 @@ export default function VendorDossier({ d }: { d: Dossier }) {
       )}
 
       {/* SBIR pedigree */}
-      {d.sbir.totalAwards > 0 && (
+      {(d.sbir.totalAwards ?? 0) > 0 && (
         <Section title="SBIR / STTR Pedigree" hint="America's Seed Fund · R&D maturity">
           <div className="flex flex-wrap gap-6 mb-4">
             <Stat label="Total Awards" value={d.sbir.totalAwards} tone="accent-gold" />
@@ -199,9 +211,9 @@ export default function VendorDossier({ d }: { d: Dossier }) {
 
       {/* Funding */}
       {(d.funding.rounds.length > 0 || d.funding.fundedBy.length > 0) && (
-        <Section title="Funding & Investors" hint="Government + private capital">
+        <Section title="Funding & Investors" hint={d.awardsUnderReview ? 'Private capital' : 'Government + private capital'}>
           <div className="flex flex-wrap gap-6 mb-3">
-            {d.funding.governmentTotal > 0 && <Stat label="Government Funding" value={fmt(d.funding.governmentTotal)} tone="accent-blue" />}
+            {(d.funding.governmentTotal ?? 0) > 0 && <Stat label="Government Funding" value={fmt(d.funding.governmentTotal)} tone="accent-blue" />}
             {d.funding.privateTotal > 0 && <Stat label="Private Capital" value={fmt(d.funding.privateTotal)} tone="accent-green" />}
           </div>
           {d.funding.fundedBy.length > 0 && (

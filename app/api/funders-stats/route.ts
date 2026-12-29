@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
+import { awardsVerified, NON_GOVERNMENT_ROUNDS } from '@/lib/awards/hold'
 
 export async function GET() {
   // Get all investment connections with target entity subtypes
@@ -29,7 +30,10 @@ export async function GET() {
   }
 
   // Real funding amounts from FundingRound rows (government backbone + Apollo).
+  // Government rounds are sums of award rows, so they are held with them.
+  const showGovernment = awardsVerified()
   const rounds = await prisma.fundingRound.findMany({
+    where: showGovernment ? {} : NON_GOVERNMENT_ROUNDS,
     select: { entityId: true, amount: true, source: true },
   })
 
@@ -73,7 +77,8 @@ export async function GET() {
       .sort((a, b) => b.count - a.count),
     totalConnections: connections.length,
     funding: {
-      governmentTotal,
+      governmentTotal: showGovernment ? governmentTotal : null,
+      awardsUnderReview: !showGovernment,
       privateTotal,
       totalFunding: governmentTotal + privateTotal,
       fundedVendorCount: byEntity.size,

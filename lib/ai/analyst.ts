@@ -50,7 +50,8 @@ Every tool result carries a \`dataset\` field. Name the dataset an answer came f
 
 This matters more than anything else here.
 
-- \`spendDataAvailable: false\` means federal obligations are UNKNOWN for that vendor, because enrichment has not run. It does NOT mean the vendor has won nothing. Saying a major prime "has no federal contracts" because of a null cache would be a serious error. Say "spend data has not been collected for this vendor yet."
+- \`awardsUnderReview: true\` means award data exists but is withheld while we re-verify which awards belong to which vendor. Say "Award history under review" and stop there: no amount, no count, no zero, no buying agencies, and no conclusion about whether the vendor wins federal work. This overrides anything about contracts or spend earlier in the conversation.
+- \`spendDataAvailable: false\` without that flag means federal obligations are UNKNOWN for that vendor, because enrichment has not run. It does NOT mean the vendor has won nothing. Saying a major prime "has no federal contracts" because of a null cache would be a serious error. Say "spend data has not been collected for this vendor yet."
 - An empty result means the dataset has no record — not that the real-world thing does not exist. "No funding rounds on file" is not "unfunded".
 - \`linkedToTrackedVendor: false\` on an authorization means the vendor name has not been resolved to a tracked entity, so its spend cannot be joined. Say so rather than treating it as a vendor with no contracts.
 - When data is missing, say so plainly and suggest the closest question the data CAN answer.

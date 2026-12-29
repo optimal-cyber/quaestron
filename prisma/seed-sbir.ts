@@ -1,6 +1,7 @@
 import 'dotenv/config'
 import { PrismaClient } from '../app/generated/prisma/client'
 import { PrismaLibSql } from '@prisma/adapter-libsql'
+import { awardIngestEnabled } from '../lib/awards/hold'
 import { createReadStream, existsSync, createWriteStream } from 'fs'
 import { Readable } from 'stream'
 import { createInterface } from 'readline'
@@ -125,6 +126,11 @@ async function findEntity(slugHints: string[]): Promise<string | null> {
 }
 
 async function main() {
+  if (!awardIngestEnabled()) {
+    console.error('Award ingest is paused while attribution is under review. Nothing was fetched or written.')
+    process.exit(1)
+  }
+
   console.log('SBIR/STTR Award Importer\n')
 
   await downloadCSV()

@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
+import { awardsVerified } from '@/lib/awards/hold'
 
 export async function GET(request: NextRequest) {
+  if (!awardsVerified()) {
+    return NextResponse.json({ contracts: [], total: null, stats: null, awardsUnderReview: true })
+  }
+
   const sp = request.nextUrl.searchParams
   const search = sp.get('search') || ''
   const phase = sp.get('phase') || ''
@@ -115,6 +120,7 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({
     contracts,
     total,
+    awardsUnderReview: false,
     stats: {
       totalAwards: allSbir.length,
       totalValue,

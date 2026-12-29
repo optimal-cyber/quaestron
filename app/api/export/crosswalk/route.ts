@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { apiRequireTier } from '@/lib/auth'
 import { fail, parseQuery } from '@/lib/api/response'
+import { AWARDS_UNDER_REVIEW } from '@/lib/awards/hold'
 import { buildCrosswalk } from '@/lib/compliance/crosswalk'
 import { buildExport, exportResponse, cell, joinCell } from '@/lib/export/build'
 
@@ -49,7 +50,9 @@ export async function GET(request: Request) {
     agency: crosswalk.spend.primaryAgency,
     date: null,
     value: crosswalk.spendDataAvailable ? crosswalk.spend.totalFederalObligated : null,
-    note: crosswalk.spendDataAvailable
+    note: crosswalk.awardsUnderReview
+      ? `${AWARDS_UNDER_REVIEW}. Federal obligations are withheld, not zero.`
+      : crosswalk.spendDataAvailable
       ? null
       : 'Spend UNKNOWN — vendor enrichment has not run. Not zero.',
   })
@@ -106,7 +109,9 @@ export async function GET(request: Request) {
       agency: a.agency,
       date: null,
       value: a.totalObligated || null,
-      note: `${a.authorizationCount} authorization(s), ${a.awardCount} award(s)`,
+      note: crosswalk.awardsUnderReview
+        ? `${a.authorizationCount} authorization(s)`
+        : `${a.authorizationCount} authorization(s), ${a.awardCount} award(s)`,
     })
   }
 
@@ -156,7 +161,9 @@ export async function GET(request: Request) {
       caveats: [
         `Vendor: ${crosswalk.entity.name} (${crosswalk.entity.slug})`,
         'Dates in the FedRAMP section are next annual assessment due dates, NOT hard expirations.',
-        crosswalk.spendDataAvailable
+        crosswalk.awardsUnderReview
+          ? `${AWARDS_UNDER_REVIEW}. Contracts, SBIR/STTR awards and obligation totals are withheld from this file. Their absence does NOT mean the vendor has none.`
+          : crosswalk.spendDataAvailable
           ? ''
           : 'Federal obligation figures are UNKNOWN for this vendor (enrichment has not run) and are left blank. Blank does NOT mean zero.',
         crosswalk.whitespace

@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { requireAdminRequest } from '@/lib/admin-auth'
+import { AWARDS_UNDER_REVIEW, awardIngestEnabled } from '@/lib/awards/hold'
+import { awardSearchEndDate } from '@/lib/awards/window'
 
 const SEARCH_COMPANIES = [
   'Palantir', 'Anduril', 'L3Harris', 'Raytheon', 'Northrop Grumman',
@@ -31,7 +33,7 @@ async function searchContracts(keyword: string): Promise<USASpendingResult[]> {
         filters: {
           keywords: [keyword],
           award_type_codes: ['A', 'B', 'C', 'D'],
-          time_period: [{ start_date: '2020-01-01', end_date: '2026-12-31' }],
+          time_period: [{ start_date: '2020-01-01', end_date: awardSearchEndDate() }],
         },
         fields: [
           'Award ID', 'Recipient Name', 'Award Amount',
@@ -67,6 +69,14 @@ async function findOrCreateAgency(agencyName: string): Promise<string | null> {
 export async function POST(request: NextRequest) {
   const admin = await requireAdminRequest(request, { allowCronSecret: true })
   if (!admin.ok) return admin.response
+
+  // Attributes awards by recipient-name search, so it is held with syncVendor.
+  if (!awardIngestEnabled()) {
+    return NextResponse.json(
+      { error: `${AWARDS_UNDER_REVIEW}. Award ingest is paused (AWARD_INGEST_ENABLED).` },
+      { status: 409 }
+    )
+  }
 
   const start = Date.now()
   let totalContracts = 0

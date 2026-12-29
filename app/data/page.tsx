@@ -3,6 +3,7 @@ import Link from 'next/link'
 import TopNav from '@/components/layout/TopNav'
 import BottomBar from '@/components/layout/BottomBar'
 import { buildCoverageStats } from '@/lib/coverage'
+import { AWARDS_UNDER_REVIEW } from '@/lib/awards/hold'
 
 export const metadata: Metadata = {
   title: 'Data Coverage — Quaestron',
@@ -49,6 +50,7 @@ function ago(iso: string | null): string {
 
 export default async function DataPage() {
   const stats = await buildCoverageStats()
+  const { contracts } = stats
 
   return (
     <div className="h-screen w-screen overflow-hidden flex flex-col">
@@ -71,7 +73,11 @@ export default async function DataPage() {
           {/* Headline */}
           <section className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <Stat label="Tracked entities" value={num(stats.entities.total)} tone="foreground" />
-            <Stat label="Contract awards" value={num(stats.contracts.total)} tone="accent-blue" />
+            <Stat
+              label="Contract awards"
+              value={contracts.awardsUnderReview ? 'Under review' : num(contracts.total)}
+              tone="accent-blue"
+            />
             <Stat
               label="Authorizations"
               value={num(
@@ -89,7 +95,7 @@ export default async function DataPage() {
             />
             <Stat
               label="Obligations tracked"
-              value={money(stats.contracts.totalValue)}
+              value={contracts.awardsUnderReview ? 'Under review' : money(contracts.totalValue)}
               tone="accent-gold"
             />
           </section>
@@ -100,10 +106,12 @@ export default async function DataPage() {
             <Row label="Government agencies" value={num(stats.entities.agencies)} />
             <Row label="Investors" value={num(stats.entities.investors)} />
             <Row
-              label="Fully enriched (SAM, spend, set-asides)"
+              label={contracts.awardsUnderReview ? 'Enrichment run at least once' : 'Fully enriched (SAM, spend, set-asides)'}
               value={`${num(stats.entities.enriched)} of ${num(stats.entities.total)}`}
               note={
-                stats.entities.enriched >= 0 && stats.entities.enriched < stats.entities.total
+                contracts.awardsUnderReview
+                  ? 'Vendor enrichment is paused while award history is under review.'
+                  : stats.entities.enriched >= 0 && stats.entities.enriched < stats.entities.total
                   ? 'Enrichment runs on demand and on a weekly rotation. Un-enriched vendors have unknown spend, not zero.'
                   : null
               }
@@ -111,26 +119,36 @@ export default async function DataPage() {
             <Row label="Countries mapped" value={num(stats.entities.countries)} />
           </Card>
 
-          <Card title="Federal contracts" hint="USASpending.gov + SBIR.gov">
-            <Row label="Award records" value={num(stats.contracts.total)} />
-            <Row label="Total obligated across those awards" value={money(stats.contracts.totalValue)} />
-            <Row
-              label="Awards carrying a dollar figure"
-              value={
-                stats.contracts.total < 0
-                  ? 'unavailable'
-                  : `${Math.round(stats.contracts.valueCoverage * 100)}%`
-              }
-              note={
-                stats.contracts.total > 0 && stats.contracts.valueCoverage < 0.95
-                  ? 'The total above only sums awards that carry a value; the rest are counted but not priced.'
-                  : null
-              }
-            />
-            <Row label="SBIR/STTR awards" value={num(stats.contracts.sbirAwards)} />
-            <Row label="SBIR/STTR value" value={money(stats.contracts.sbirValue)} />
-            <Row label="Raw USASpending rows" value={num(stats.contracts.federalContractRows)} />
-          </Card>
+          {contracts.awardsUnderReview ? (
+            <Card title="Federal contracts" hint="USASpending.gov + SBIR.gov">
+              <Row
+                label="Contract and SBIR/STTR awards"
+                value={AWARDS_UNDER_REVIEW}
+                note="We are re-verifying which awards belong to which vendor. Counts and totals return once that is complete."
+              />
+            </Card>
+          ) : (
+            <Card title="Federal contracts" hint="USASpending.gov + SBIR.gov">
+              <Row label="Award records" value={num(contracts.total)} />
+              <Row label="Total obligated across those awards" value={money(contracts.totalValue)} />
+              <Row
+                label="Awards carrying a dollar figure"
+                value={
+                  contracts.total < 0
+                    ? 'unavailable'
+                    : `${Math.round(contracts.valueCoverage * 100)}%`
+                }
+                note={
+                  contracts.total > 0 && contracts.valueCoverage < 0.95
+                    ? 'The total above only sums awards that carry a value; the rest are counted but not priced.'
+                    : null
+                }
+              />
+              <Row label="SBIR/STTR awards" value={num(contracts.sbirAwards)} />
+              <Row label="SBIR/STTR value" value={money(contracts.sbirValue)} />
+              <Row label="Raw USASpending rows" value={num(contracts.federalContractRows)} />
+            </Card>
+          )}
 
           <Card title="Compliance" hint="FedRAMP · DoD provisional · eMASS">
             <Row label="FedRAMP records" value={num(stats.compliance.fedrampTotal)} />

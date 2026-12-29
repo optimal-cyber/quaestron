@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
+import { awardsVerified } from '@/lib/awards/hold'
 
 export async function GET(_request: NextRequest) {
   try {
@@ -83,7 +84,8 @@ export async function GET(_request: NextRequest) {
         total: emassCount,
       },
       federalContracts: {
-        totalRelevant: federalContractCount,
+        totalRelevant: awardsVerified() ? federalContractCount : null,
+        awardsUnderReview: !awardsVerified(),
       },
       syncLogs,
     })

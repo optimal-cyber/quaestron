@@ -2,6 +2,23 @@
 
 All notable changes to Iron Echelon. Newest first.
 
+## Data trust, phase 0: hold unverified award data
+
+### Changed
+- Federal award data is withheld everywhere it was shown: pages, public APIs,
+  exports and Analyst answers now say "Award history under review". Awards were
+  attributed by recipient-name search, which credited vendors with other
+  companies' contracts. See `lib/awards/hold.ts`.
+- Nothing writes awards unless `AWARD_INGEST_ENABLED=true`. This covers
+  `syncVendor`, the weekly cron, the seed routes and scripts, and `pre-enrich`.
+  The weekly cron still runs alerts and the digest.
+- New-contract and SBIR alerts are paused, and earlier ones hidden.
+
+### Fixed
+- Award searches stopped at a hardcoded 2026-12-31. They now run through today.
+
+---
+
 ## Phase 5 — Monetization, exports, credibility, and tests
 
 ### Added

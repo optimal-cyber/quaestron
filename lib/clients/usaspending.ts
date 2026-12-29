@@ -9,6 +9,7 @@
  *     performance proxy central to the vendor dossier.
  */
 
+import { awardSearchEndDate } from '@/lib/awards/window'
 import { fetchJson } from '@/lib/http/fetch-with-retry'
 
 const AWARD_SEARCH_URL =
@@ -72,7 +73,7 @@ export async function searchAwardsByRecipient(
       ...(opts.keywords?.length ? { keywords: opts.keywords } : {}),
       recipient_search_text: [opts.recipient],
       time_period: [
-        opts.timePeriod ?? { start_date: '2007-10-01', end_date: '2026-12-31' },
+        opts.timePeriod ?? { start_date: '2007-10-01', end_date: awardSearchEndDate() },
       ],
       award_type_codes: [...(opts.awardTypeCodes ?? CONTRACT_AWARD_TYPES)],
       ...(opts.minAmount ? { award_amounts: [{ lower_bound: opts.minAmount }] } : {}),

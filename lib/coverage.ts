@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/db'
+import { awardsVerified, NON_GOVERNMENT_ROUNDS } from '@/lib/awards/hold'
 import { isAuthorized } from '@/lib/compliance/shared'
 
 /**
@@ -29,14 +30,17 @@ export interface CoverageStats {
     enriched: number
     countries: number
   }
-  contracts: {
-    total: number
-    totalValue: number
-    valueCoverage: number
-    sbirAwards: number
-    sbirValue: number
-    federalContractRows: number
-  }
+  contracts:
+    | { awardsUnderReview: true }
+    | {
+        awardsUnderReview: false
+        total: number
+        totalValue: number
+        valueCoverage: number
+        sbirAwards: number
+        sbirValue: number
+        federalContractRows: number
+      }
   compliance: {
     fedrampTotal: number
     fedrampAuthorized: number
@@ -146,11 +150,27 @@ export async function buildCoverageStats(): Promise<CoverageStats> {
     safeCount(prisma.atoMatchReview.count({ where: { status: 'PENDING' } })),
     safeCount(prisma.connection.count()),
     safeCount(prisma.newsItem.count()),
-    safeCount(prisma.fundingRound.count()),
+    // Government rounds are sums of award rows, so they are held with them.
+    safeCount(prisma.fundingRound.count({ where: awardsVerified() ? {} : NON_GOVERNMENT_ROUNDS })),
     safeCount(prisma.lobbyingFiling.count()),
     safeCount(prisma.samRegistration.count()),
     safeValue(prisma.atoSyncLog.findMany({ orderBy: { lastSyncAt: 'desc' } }), []),
   ])
+
+  // Every contract figure spans vendors, so one unverified vendor taints it.
+  const contracts: CoverageStats['contracts'] = awardsVerified()
+    ? {
+        awardsUnderReview: false,
+        total: contractTotal,
+        totalValue: contractValue._sum.value ?? 0,
+        // How much of the corpus actually carries a dollar figure — the total is
+        // meaningless without it.
+        valueCoverage: contractTotal === 0 ? 0 : contractsWithValue / contractTotal,
+        sbirAwards: sbirAgg._count._all,
+        sbirValue: sbirAgg._sum.value ?? 0,
+        federalContractRows,
+      }
+    : { awardsUnderReview: true }
 
   return {
     entities: {
@@ -161,16 +181,7 @@ export async function buildCoverageStats(): Promise<CoverageStats> {
       enriched,
       countries,
     },
-    contracts: {
-      total: contractTotal,
-      totalValue: contractValue._sum.value ?? 0,
-      // How much of the corpus actually carries a dollar figure — the total is
-      // meaningless without it.
-      valueCoverage: contractTotal === 0 ? 0 : contractsWithValue / contractTotal,
-      sbirAwards: sbirAgg._count._all,
-      sbirValue: sbirAgg._sum.value ?? 0,
-      federalContractRows,
-    },
+    contracts,
     compliance: {
       fedrampTotal: fedrampRows.length,
       fedrampAuthorized: fedrampRows.filter((r) => isAuthorized(r.status)).length,
