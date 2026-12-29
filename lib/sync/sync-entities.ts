@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/db'
+import { CURATED_ENTITY_TYPES } from '@/lib/curated/entity-types'
 import {
   fetchEntities,
   fetchCountries,
@@ -55,11 +56,24 @@ export async function syncCountries() {
   return upserted
 }
 
+/**
+ * externalIds whose type was corrected by hand. Looked up by stored slug, since
+ * the feed can rename a company while its slug stays put.
+ */
+async function handTypedExternalIds(): Promise<Set<string>> {
+  const rows = await prisma.entity.findMany({
+    where: { slug: { in: Object.keys(CURATED_ENTITY_TYPES) }, externalId: { not: null } },
+    select: { externalId: true },
+  })
+  return new Set(rows.flatMap((r) => (r.externalId ? [r.externalId] : [])))
+}
+
 async function upsertEntity(
   name: string,
   slug: string,
   type: string,
   externalId: string,
+  handTyped: Set<string>,
   data: Partial<{
     description: string
     headquartersCountrySlug: string
@@ -89,7 +103,7 @@ async function upsertEntity(
     where: { externalId },
     update: {
       name,
-      type,
+      ...(handTyped.has(externalId) ? {} : { type }),
       description: data.description || '',
       headquartersCountryId: countryId,
       headquartersCity: data.headquartersCity,
@@ -104,7 +118,7 @@ async function upsertEntity(
     create: {
       name,
       slug,
-      type,
+      type: CURATED_ENTITY_TYPES[slug] ?? type,
       externalId,
       description: data.description || '',
       headquartersCountryId: countryId,
@@ -126,6 +140,7 @@ export async function syncEntities() {
   console.log(`[SYNC] Got ${swEntities.length} entities`)
 
   const entityMap = new Map<string, string>() // SW id -> our id
+  const handTyped = await handTypedExternalIds()
 
   let upserted = 0
   for (const sw of swEntities) {
@@ -170,6 +185,7 @@ export async function syncEntities() {
       slugify(sw.name),
       mapEntityType(sw.types || []),
       `sw-${sw.id}`,
+      handTyped,
       {
         description,
         headquartersCountrySlug: sw.headquarters?.slug || undefined,
@@ -198,6 +214,7 @@ export async function syncFunders() {
   console.log(`[SYNC] Got ${swFunders.length} funders`)
 
   const funderMap = new Map<string, string>()
+  const handTyped = await handTypedExternalIds()
 
   let upserted = 0
   for (const funder of swFunders) {
@@ -208,6 +225,7 @@ export async function syncFunders() {
       slugify(funder.name),
       'INVESTOR',
       `sw-funder-${funder.id}`,
+      handTyped,
       {
         description,
         headquartersCountrySlug: funder.headquarters?.slug || undefined,

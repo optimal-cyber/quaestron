@@ -80,8 +80,8 @@ export async function GET() {
       governmentTotal: showGovernment ? governmentTotal : null,
       awardsUnderReview: !showGovernment,
       privateTotal,
-      totalFunding: governmentTotal + privateTotal,
-      fundedVendorCount: byEntity.size,
+      totalFunding: showGovernment ? governmentTotal + privateTotal : null,
+      fundedVendorCount: showGovernment ? byEntity.size : null,
       topFunded,
     },
   })

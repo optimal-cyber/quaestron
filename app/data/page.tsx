@@ -173,7 +173,7 @@ export default async function DataPage() {
 
           <Card title="Relationships and context">
             <Row label="Entity relationships" value={num(stats.relationships.connections)} />
-            <Row label="Funding rounds" value={num(stats.relationships.fundingRounds)} />
+            <Row label="Funding rounds" value={stats.relationships.fundingRounds === null ? 'Under review' : num(stats.relationships.fundingRounds)} />
             <Row label="SAM.gov registrations" value={num(stats.relationships.samRegistrations)} />
             <Row label="Lobbying filings" value={num(stats.relationships.lobbyingFilings)} />
             <Row label="News items" value={num(stats.relationships.newsItems)} />

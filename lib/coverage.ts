@@ -1,5 +1,5 @@
 import { prisma } from '@/lib/db'
-import { awardsVerified, NON_GOVERNMENT_ROUNDS } from '@/lib/awards/hold'
+import { awardsVerified } from '@/lib/awards/hold'
 import { isAuthorized } from '@/lib/compliance/shared'
 
 /**
@@ -53,7 +53,8 @@ export interface CoverageStats {
   relationships: {
     connections: number
     newsItems: number
-    fundingRounds: number
+    /** Null while awards are under review: most rounds are sums of award rows. */
+    fundingRounds: number | null
     lobbyingFilings: number
     samRegistrations: number
   }
@@ -150,8 +151,7 @@ export async function buildCoverageStats(): Promise<CoverageStats> {
     safeCount(prisma.atoMatchReview.count({ where: { status: 'PENDING' } })),
     safeCount(prisma.connection.count()),
     safeCount(prisma.newsItem.count()),
-    // Government rounds are sums of award rows, so they are held with them.
-    safeCount(prisma.fundingRound.count({ where: awardsVerified() ? {} : NON_GOVERNMENT_ROUNDS })),
+    awardsVerified() ? safeCount(prisma.fundingRound.count()) : null,
     safeCount(prisma.lobbyingFiling.count()),
     safeCount(prisma.samRegistration.count()),
     safeValue(prisma.atoSyncLog.findMany({ orderBy: { lastSyncAt: 'desc' } }), []),

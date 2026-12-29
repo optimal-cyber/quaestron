@@ -43,8 +43,8 @@ interface FunderStats {
     governmentTotal: number | null
     awardsUnderReview: boolean
     privateTotal: number
-    totalFunding: number
-    fundedVendorCount: number
+    totalFunding: number | null
+    fundedVendorCount: number | null
     topFunded: FundedVendor[]
   }
 }
@@ -245,7 +245,7 @@ export default function FundersPage() {
                 </div>
 
                 {/* Capital deployed (real funding amounts) */}
-                {stats.funding && stats.funding.totalFunding > 0 && (
+                {stats.funding && (stats.funding.awardsUnderReview || (stats.funding.totalFunding ?? 0) > 0) && (
                   <div className="mb-8">
                     <h3 className="font-mono text-xs tracking-[0.2em] text-muted mb-4 uppercase">Capital Deployed</h3>
                     <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4 mb-5">
@@ -254,15 +254,15 @@ export default function FundersPage() {
                         <div className="text-xs text-muted font-mono tracking-wider">GOVERNMENT FUNDING</div>
                       </div>
                       <div className="bg-surface border border-border rounded-lg p-4">
-                        <div className="font-mono text-2xl text-accent-green mb-1">{fmtUSD(stats.funding.privateTotal)}</div>
+                        <div className="font-mono text-2xl text-accent-green mb-1">{stats.funding.awardsUnderReview && !stats.funding.privateTotal ? 'None on file' : fmtUSD(stats.funding.privateTotal)}</div>
                         <div className="text-xs text-muted font-mono tracking-wider">PRIVATE CAPITAL</div>
                       </div>
                       <div className="bg-surface border border-border rounded-lg p-4">
-                        <div className="font-mono text-2xl text-foreground mb-1">{stats.funding.awardsUnderReview ? 'Under review' : fmtUSD(stats.funding.totalFunding)}</div>
+                        <div className="font-mono text-2xl text-foreground mb-1">{stats.funding.awardsUnderReview ? 'Under review' : fmtUSD(stats.funding.totalFunding ?? 0)}</div>
                         <div className="text-xs text-muted font-mono tracking-wider">TOTAL TRACKED</div>
                       </div>
                       <div className="bg-surface border border-border rounded-lg p-4">
-                        <div className="font-mono text-2xl text-accent-gold mb-1">{stats.funding.fundedVendorCount}</div>
+                        <div className="font-mono text-2xl text-accent-gold mb-1">{stats.funding.fundedVendorCount ?? 'Under review'}</div>
                         <div className="text-xs text-muted font-mono tracking-wider">VENDORS FUNDED</div>
                       </div>
                     </div>
