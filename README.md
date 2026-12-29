@@ -84,7 +84,13 @@ like `businessSize`, `setAsides`, `riskFlags`, `agencyBreakdown`), `Connection`,
 Authorizations: `FedrampAuthorization`, `DodProvisionalAuth`, `EmassAuthorization`,
 `AtoCompany`, `AtoAlert`, `AtoSyncLog`.
 
-Supporting: `FederalContract`, `SamRegistration`, `LobbyingFiling`.
+Supporting: `FederalContract`, `SamRegistration`, `LobbyingFiling`, `EntityUei`
+(verified recipient UEIs), `AwardMatchReview` (matches waiting for a person),
+`AwardQuarantine` (awards removed from a vendor, kept for undo).
+
+An award is attributed to a vendor only when its recipient UEI is one of that
+vendor's verified UEIs. The reviewed list lives in `lib/curated/recipients.ts`;
+`npm run fetch:recipients` expands it into `lib/curated/recipient-ueis.json`.
 
 Accounts: `User`, `Account`, `Session`, `VerificationToken`, `RateLimit`.
 
@@ -148,13 +154,15 @@ npx prisma db push --url="file:./dev.db"
 | `npm test` | Vitest suite (disposable DB, never touches dev.db) |
 | `npm run test:watch` | Vitest in watch mode |
 | `npm run seed` | Seed base entities |
-| `npm run seed:sbir` | Seed SBIR/STTR awards |
 | `npm run admin:promote -- <email>` | Grant ADMIN (creates the user if absent); `--demote` to revoke |
 | `npm run migrate:turso:auth` | Apply the auth + rate-limit tables to production Turso |
 | `npm run migrate:turso:alerts` | Apply the watchlist + alert tables to production Turso |
 | `npm run migrate:turso:compliance` | Apply the ATO entityId columns + match-review table |
 | `npm run migrate:turso:analyst` | Apply the analyst thread tables to production Turso |
 | `npm run migrate:turso:indexes` | Apply the Phase 5 query indexes to production Turso |
+| `npm run migrate:turso:attribution` | Add the award-attribution tables and columns; dry run unless `--apply` |
+| `npm run fetch:recipients` | Rebuild the verified UEI list from USAspending (cached for a week, resumable) |
+| `npm run repair:awards` | Re-attribute stored awards by UEI; dry run unless `--apply`; `--revert <snapshot>` undoes it |
 | `npm run backfill:ato-entities` | Link ATO rows to entities; `--dry` to preview, `--all` to re-evaluate |
 
 ---
