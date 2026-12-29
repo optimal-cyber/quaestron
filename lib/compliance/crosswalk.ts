@@ -21,8 +21,8 @@ import {
  * alone, because neither side knows about the other.
  *
  * Authorizations are read through the `entityId` FKs backfilled by
- * prisma/backfill-ato-entities.ts, with a name-based fallback for rows the
- * matcher has not resolved yet.
+ * prisma/backfill-ato-entities.ts, and never by name. Rows the matcher has not
+ * resolved wait in AtoMatchReview.
  */
 
 export interface CrosswalkAuthorizationSummary {
@@ -38,7 +38,7 @@ export interface AgencyLeverageRow {
   agency: string
   /** How this agency shows up for the vendor. */
   roles: ('sponsor' | 'leveraging' | 'obligations')[]
-  awardCount: number
+  awardCount: number | null
   totalObligated: number
   authorizationCount: number
 }
@@ -75,7 +75,6 @@ export interface Crosswalk {
       daysRemaining: number | null
       sponsoringAgency: string | null
       leveragingAgencies: string[]
-      matchedByName: boolean
     }[]
     dodPa: {
       id: string
@@ -85,7 +84,6 @@ export interface Crosswalk {
       paExpiration: string | null
       daysRemaining: number | null
       sponsorComponent: string | null
-      matchedByName: boolean
     }[]
     emass: {
       id: string
@@ -96,7 +94,6 @@ export interface Crosswalk {
       authorizationDate: string | null
       expirationDate: string | null
       daysRemaining: number | null
-      matchedByName: boolean
     }[]
     summary: CrosswalkAuthorizationSummary
   }
@@ -139,18 +136,6 @@ function iso(d: Date | null | undefined): string | null {
   return d ? d.toISOString() : null
 }
 
-/**
- * Rows the matcher hasn't linked yet still surface, matched on name, and are
- * flagged `matchedByName` so the UI can mark them provisional rather than
- * quietly presenting a guess as fact.
- */
-function nameFallback(entityName: string) {
-  const stripped = entityName
-    .replace(/\b(Inc|LLC|Corp|Corporation|Technologies|Systems|Government Solutions)\b/gi, '')
-    .trim()
-  return stripped.length >= 4 ? stripped : entityName
-}
-
 export async function buildCrosswalk(slugOrId: string): Promise<Crosswalk | null> {
   const entity = await prisma.entity.findFirst({
     where: { OR: [{ slug: slugOrId }, { id: slugOrId }] },
@@ -158,19 +143,18 @@ export async function buildCrosswalk(slugOrId: string): Promise<Crosswalk | null
   })
   if (!entity) return null
 
-  const fallback = nameFallback(entity.name)
   const showAwards = awardsVerified(entity.id)
   const now = new Date()
 
   const [fedrampRows, dodRows, emassRows, contracts, sbirRows] = await Promise.all([
     prisma.fedrampAuthorization.findMany({
-      where: { OR: [{ entityId: entity.id }, { entityId: null, cspName: { contains: fallback } }] },
+      where: { entityId: entity.id },
       orderBy: [{ expirationDate: 'asc' }],
       take: 100,
     }),
     prisma.dodProvisionalAuth.findMany({
       where: {
-        OR: [{ entityId: entity.id }, { entityId: null, cspName: { contains: fallback } }],
+        entityId: entity.id,
         // A withdrawn offering must not count toward a vendor's compliance posture.
         source: { not: 'withdrawn-pending-review' },
       },
@@ -178,12 +162,7 @@ export async function buildCrosswalk(slugOrId: string): Promise<Crosswalk | null
       take: 100,
     }),
     prisma.emassAuthorization.findMany({
-      where: {
-        OR: [
-          { entityId: entity.id },
-          { entityId: null, cloudProvider: { contains: fallback } },
-        ],
-      },
+      where: { entityId: entity.id },
       orderBy: [{ expirationDate: 'asc' }],
       take: 100,
     }),
@@ -218,7 +197,6 @@ export async function buildCrosswalk(slugOrId: string): Promise<Crosswalk | null
     daysRemaining: daysUntil(r.expirationDate, now),
     sponsoringAgency: cleanAgency(r.sponsoringAgency),
     leveragingAgencies: safeJsonArray(r.leveragingAgencies).filter((a) => cleanAgency(a) !== null),
-    matchedByName: r.entityId !== entity.id,
   }))
 
   const dodPa = dodRows.map((r) => ({
@@ -229,7 +207,6 @@ export async function buildCrosswalk(slugOrId: string): Promise<Crosswalk | null
     paExpiration: iso(r.paExpiration),
     daysRemaining: daysUntil(r.paExpiration, now),
     sponsorComponent: cleanAgency(r.sponsorComponent),
-    matchedByName: r.entityId !== entity.id,
   }))
 
   const emass = emassRows.map((r) => ({
@@ -241,7 +218,6 @@ export async function buildCrosswalk(slugOrId: string): Promise<Crosswalk | null
     authorizationDate: iso(r.authorizationDate),
     expirationDate: iso(r.expirationDate),
     daysRemaining: daysUntil(r.expirationDate, now),
-    matchedByName: r.entityId !== entity.id,
   }))
 
   const allDaysRemaining = [
@@ -291,7 +267,7 @@ export async function buildCrosswalk(slugOrId: string): Promise<Crosswalk | null
     leverage.set(key, {
       agency: key,
       roles: [role],
-      awardCount: 0,
+      awardCount: null,
       totalObligated: 0,
       authorizationCount: role === 'obligations' ? 0 : 1,
     })

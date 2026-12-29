@@ -11,6 +11,7 @@
  */
 
 import { fetchJson } from '@/lib/http/fetch-with-retry'
+import { legalNameKey, normalizeUei } from '@/lib/match/recipient'
 
 const SAM_API_BASE = 'https://api.sam.gov/entity-information/v3/entities'
 
@@ -67,12 +68,13 @@ export interface SamEntity {
 }
 
 interface SamApiRecord {
-  entityRegistration: SamEntity
+  /** v3 names differ from the ones we store; mapRecord translates. */
+  entityRegistration: Omit<SamEntity, 'activeRegistrationStatus'> & { registrationStatus?: string }
   coreData?: {
     physicalAddress?: SamEntity['physicalAddress']
     mailingAddress?: SamEntity['mailingAddress']
     congressionalDistrict?: string
-    businessTypes?: SamEntity['businessTypes']
+    businessTypes?: { businessTypeList?: { businessTypeCode: string; businessTypeDesc?: string }[] }
     entityInformation?: {
       entityURL?: string
       fiscalYearEndCloseDate?: string
@@ -90,13 +92,20 @@ interface SamApiResponse {
   totalRecords?: number
 }
 
-function mapRecord(rec: SamApiRecord): SamEntity {
+export function mapRecord(rec: SamApiRecord): SamEntity {
+  const { registrationStatus, ...registration } = rec.entityRegistration
   return {
-    ...rec.entityRegistration,
+    ...registration,
+    activeRegistrationStatus: registrationStatus,
     physicalAddress: rec.coreData?.physicalAddress,
     mailingAddress: rec.coreData?.mailingAddress,
     congressionalDistrict: rec.coreData?.congressionalDistrict,
-    businessTypes: rec.coreData?.businessTypes ?? rec.entityRegistration.businessTypes,
+    businessTypes: {
+      businessTypeList: (rec.coreData?.businessTypes?.businessTypeList ?? []).map((b) => ({
+        businessTypeCode: b.businessTypeCode,
+        businessTypeDescription: b.businessTypeDesc ?? '',
+      })),
+    },
     naicsList: rec.assertions?.goodsAndServices?.naicsList,
     pscList: rec.assertions?.goodsAndServices?.pscList,
     entityURL: rec.coreData?.entityInformation?.entityURL,
@@ -131,6 +140,21 @@ export function getEntityByName(name: string): Promise<SamEntity[]> {
 /** Look up a single registration by UEI (strong key). */
 export function getEntityByUei(uei: string): Promise<SamEntity[]> {
   return query({ ueiSAM: uei })
+}
+
+/**
+ * The one record that is provably this vendor, or null. A name search returns
+ * look-alikes, and a wrong UEI here would defeat every UEI match downstream.
+ */
+export function pickSamRecord(
+  vendor: { name: string; aliases: string[]; uei?: string | null; cageCode?: string | null },
+  records: SamEntity[]
+): SamEntity | null {
+  if (vendor.uei) return records.find((r) => normalizeUei(r.ueiSAM) === normalizeUei(vendor.uei)) ?? null
+  if (vendor.cageCode) return records.find((r) => r.cageCode?.toUpperCase() === vendor.cageCode!.toUpperCase()) ?? null
+  const names = new Set([vendor.name, ...vendor.aliases].map(legalNameKey).filter(Boolean))
+  const hits = records.filter((r) => names.has(legalNameKey(r.legalBusinessName)))
+  return new Set(hits.map((h) => h.ueiSAM)).size === 1 ? hits[0] : null
 }
 
 // Keywords in SAM business-type descriptions that indicate small-business /

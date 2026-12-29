@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { requireAdminRequest } from '@/lib/admin-auth'
+import { resolveEntity } from '@/lib/match/aliases'
+import { legalNameKey } from '@/lib/match/recipient'
 
 /**
  * Lobbying disclosure sync from the Senate Lobbying Disclosure Act (LDA) API.
@@ -29,24 +31,6 @@ const LOBBYING_COMPANIES = [
   'Scale AI', 'Rebellion Defense',
   'Cellebrite', 'Verint', 'NSO Group',
 ]
-
-// Map registrant names to our entity names for matching
-const REGISTRANT_TO_ENTITY: Record<string, string> = {
-  'Space Exploration Technologies': 'SpaceX',
-  'Space Exploration Technologies Corp': 'SpaceX',
-  'Booz Allen Hamilton': 'Booz Allen',
-  'Booz Allen Hamilton Inc': 'Booz Allen',
-  'CACI International': 'CACI',
-  'CACI International Inc': 'CACI',
-  'Science Applications International': 'SAIC',
-  'ManTech International': 'ManTech',
-  'Anduril Industries': 'Anduril',
-  'Anduril Industries Inc': 'Anduril',
-  'Amazon Web Services': 'Amazon Web Services',
-  'Maxar Technologies': 'Maxar',
-  'Sierra Nevada Corporation': 'Sierra Nevada',
-  'Elbit Systems of America': 'Elbit Systems',
-}
 
 interface LDAFiling {
   filing_uuid: string
@@ -109,22 +93,14 @@ async function searchFilings(
   }
 }
 
+/** Exact name or explicit alias only: `contains` filed "Max" under "Maximus". */
 async function matchEntity(registrantName: string): Promise<string | null> {
-  // Try direct name mapping first
-  const mappedName = REGISTRANT_TO_ENTITY[registrantName] || registrantName
-  const slug = mappedName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '')
-
-  const entity = await prisma.entity.findFirst({
-    where: {
-      OR: [
-        { name: { contains: mappedName } },
-        { slug: { contains: slug } },
-      ],
-    },
-    select: { id: true },
-  })
-
-  return entity?.id || null
+  const direct = await resolveEntity({ name: registrantName })
+  if (direct) return direct.id
+  const key = legalNameKey(registrantName)
+  const entities = await prisma.entity.findMany({ select: { id: true, name: true } })
+  const hits = entities.filter((e) => legalNameKey(e.name) === key)
+  return hits.length === 1 ? hits[0].id : null
 }
 
 export async function POST(request: NextRequest) {

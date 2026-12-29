@@ -20,6 +20,8 @@ export const CONTRACT_AWARD_TYPES = ['A', 'B', 'C', 'D'] as const
 
 export interface UsaSpendingAward {
   'Award ID': string
+  /** Unique across all awards; 'Award ID' (the contract number) is not. */
+  generated_internal_id: string
   'Recipient Name': string
   'Recipient UEI'?: string
   'Award Amount': number
@@ -44,8 +46,11 @@ const DEFAULT_FIELDS = [
 ]
 
 export interface AwardSearchOptions {
-  /** Text matched against recipient_search_text (legal name / DBA / UEI). */
-  recipient: string
+  /**
+   * Matched against recipient_search_text. Names match PARTIAL text ("Ring"
+   * finds "Engineering"), so check results with matchRecipient. UEIs are exact.
+   */
+  recipient: string | string[]
   /** Optional keyword filter (e.g. ['SBIR'] / ['STTR']). */
   keywords?: string[]
   /** Minimum award amount filter. */
@@ -71,7 +76,7 @@ export async function searchAwardsByRecipient(
   const body = {
     filters: {
       ...(opts.keywords?.length ? { keywords: opts.keywords } : {}),
-      recipient_search_text: [opts.recipient],
+      recipient_search_text: [opts.recipient].flat(),
       time_period: [
         opts.timePeriod ?? { start_date: '2007-10-01', end_date: awardSearchEndDate() },
       ],
@@ -92,7 +97,7 @@ export async function searchAwardsByRecipient(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     },
-    { label: `usaspending ${opts.recipient} p${opts.page ?? 1}`, cacheTtlMs: 60_000 }
+    { label: `usaspending ${[opts.recipient].flat()[0]} p${opts.page ?? 1}`, cacheTtlMs: 60_000 }
   )
 
   return {
@@ -103,11 +108,11 @@ export async function searchAwardsByRecipient(
 
 /**
  * Collect awards for a recipient across multiple pages, de-duplicated on
- * Award ID. `maxPages` bounds work to keep serverless invocations within
+ * generated_internal_id. `maxPages` bounds work to keep serverless invocations within
  * timeout budgets.
  */
 export async function collectAwardsByRecipient(
-  recipient: string,
+  recipient: string | string[],
   opts: Omit<AwardSearchOptions, 'recipient' | 'page'> & { maxPages?: number } = {}
 ): Promise<UsaSpendingAward[]> {
   const { maxPages = 5, ...searchOpts } = opts
@@ -121,7 +126,7 @@ export async function collectAwardsByRecipient(
       page,
     })
     for (const award of results) {
-      const id = award['Award ID']
+      const id = award.generated_internal_id
       if (!id || seen.has(id)) continue
       seen.add(id)
       out.push(award)
@@ -133,37 +138,77 @@ export async function collectAwardsByRecipient(
 
 export interface AgencyBreakdownRow {
   agency: string
-  awardCount: number
+  /** Null when only dollars are known: the totals endpoint returns no counts. */
+  awardCount: number | null
   totalObligated: number
 }
 
-/**
- * Roll a set of awards up by awarding (sub-)agency — the "which agencies a
- * vendor supports" view. Pure function over already-collected awards.
- */
-export function rollupAgencies(awards: UsaSpendingAward[]): AgencyBreakdownRow[] {
-  const byAgency = new Map<string, AgencyBreakdownRow>()
-  for (const a of awards) {
-    const agency = (a['Awarding Sub Agency'] || a['Awarding Agency'] || '').trim()
-    if (!agency) continue
-    const row = byAgency.get(agency) ?? { agency, awardCount: 0, totalObligated: 0 }
-    row.awardCount++
-    row.totalObligated += a['Award Amount'] || 0
-    byAgency.set(agency, row)
+/** What a vendor total means, for labels. Contracts only: no grants or IDVs. */
+export const OBLIGATIONS_LABEL = 'Contract obligations'
+export const OBLIGATIONS_START = '2007-10-01'
+
+const CATEGORY_URL = 'https://api.usaspending.gov/api/v2/search/spending_by_category'
+
+/** UEIs per request. USAspending answers 503 somewhere between 20 and 35. */
+export const UEI_CHUNK = 20
+
+async function spendingBy<T>(category: string, filters: Record<string, unknown>, label: string): Promise<T[]> {
+  const out: T[] = []
+  for (let page = 1; ; page++) {
+    const data = await fetchJson<{ results?: T[]; page_metadata?: { hasNext?: boolean } }>(
+      `${CATEGORY_URL}/${category}/`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          filters: {
+            ...filters,
+            award_type_codes: [...CONTRACT_AWARD_TYPES],
+            time_period: [{ start_date: OBLIGATIONS_START, end_date: awardSearchEndDate() }],
+          },
+          limit: 100,
+          page,
+        }),
+      },
+      { label: `usaspending ${category} ${label} p${page}`, cacheTtlMs: 60_000 }
+    )
+    out.push(...(data.results ?? []))
+    if (!data.page_metadata?.hasNext) return out
   }
-  return Array.from(byAgency.values()).sort((x, y) => y.totalObligated - x.totalObligated)
 }
 
-/** Convenience: collect a recipient's contracts and return the agency rollup. */
-export async function getRecipientAgencyBreakdown(
-  recipient: string,
-  opts: Omit<AwardSearchOptions, 'recipient' | 'page'> & { maxPages?: number } = {}
-): Promise<{ agencies: AgencyBreakdownRow[]; totalObligated: number; awardCount: number }> {
-  const awards = await collectAwardsByRecipient(recipient, opts)
-  const agencies = rollupAgencies(awards)
-  const totalObligated = agencies.reduce((s, a) => s + a.totalObligated, 0)
-  const awardCount = awards.length
-  return { agencies, totalObligated, awardCount }
+/**
+ * Obligations by awarding sub-agency for a set of UEIs, summed by USAspending
+ * over every transaction. Adding up a page of awards instead understates any
+ * vendor with more awards than the page holds.
+ *
+ * Two steps, because a search for a parent's UEI also returns its subsidiaries:
+ * asking for totals by UEI directly counted Lockheed Martin twice. So find each
+ * registrant, keep the ones asked for, then read each one's exact totals.
+ */
+export async function getObligationsByAgency(
+  ueis: string[]
+): Promise<{ agencies: AgencyBreakdownRow[]; totalObligated: number }> {
+  const wanted = new Set(ueis)
+  const registrants = new Set<string>()
+  for (let i = 0; i < ueis.length; i += UEI_CHUNK) {
+    const rows = await spendingBy<{ uei: string | null; recipient_id: string | null; amount: number }>(
+      'recipient', { recipient_search_text: ueis.slice(i, i + UEI_CHUNK) }, ueis[i])
+    for (const r of rows) if (r.uei && r.recipient_id && wanted.has(r.uei) && r.amount) registrants.add(r.recipient_id)
+  }
+
+  const byAgency = new Map<string, number>()
+  const queue = [...registrants]
+  await Promise.all(Array.from({ length: 4 }, async () => {
+    for (let id = queue.pop(); id; id = queue.pop()) {
+      for (const r of await spendingBy<{ name: string; amount: number }>('awarding_subagency', { recipient_id: id }, id))
+        byAgency.set(r.name, (byAgency.get(r.name) ?? 0) + r.amount)
+    }
+  }))
+  const agencies = [...byAgency]
+    .map(([agency, totalObligated]) => ({ agency, awardCount: null, totalObligated }))
+    .sort((a, b) => b.totalObligated - a.totalObligated)
+  return { agencies, totalObligated: agencies.reduce((sum, a) => sum + a.totalObligated, 0) }
 }
 
 /** Normalize the NAICS field (the API returns it under two spellings). */

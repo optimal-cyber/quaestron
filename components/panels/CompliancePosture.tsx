@@ -99,7 +99,6 @@ export default function CompliancePosture({ slug }: { slug: string }) {
       due: f.expirationDate,
       days: f.daysRemaining,
       agency: f.sponsoringAgency,
-      provisional: f.matchedByName,
     })),
     ...authorizations.dodPa.map((d) => ({
       key: `d-${d.id}`,
@@ -111,7 +110,6 @@ export default function CompliancePosture({ slug }: { slug: string }) {
       due: d.paExpiration,
       days: d.daysRemaining,
       agency: d.sponsorComponent,
-      provisional: d.matchedByName,
     })),
     ...authorizations.emass.map((e) => ({
       key: `e-${e.id}`,
@@ -123,7 +121,6 @@ export default function CompliancePosture({ slug }: { slug: string }) {
       due: e.expirationDate,
       days: e.daysRemaining,
       agency: e.component,
-      provisional: e.matchedByName,
     })),
   ].sort((a, b) => (b.start ?? '').localeCompare(a.start ?? ''))
 
@@ -149,7 +146,7 @@ export default function CompliancePosture({ slug }: { slug: string }) {
             tone={authorizations.summary.expiringWithin90 > 0 ? 'gold' : 'muted'}
           />
           <Stat
-            label="Federal obligated"
+            label="Contract obligations since Oct 2007"
             value={
               data.awardsUnderReview
                 ? 'Under review'
@@ -204,22 +201,9 @@ export default function CompliancePosture({ slug }: { slug: string }) {
                 <span className={`font-mono text-[12px] shrink-0 w-[80px] text-right ${countdownClass(t.days)}`}>
                   {countdownLabel(t.days)}
                 </span>
-                {t.provisional && (
-                  <span
-                    className="font-mono text-[11px] text-accent-gold shrink-0"
-                    title="Matched by name — not yet confirmed against a resolved entity link"
-                  >
-                    ~
-                  </span>
-                )}
               </div>
             ))}
           </div>
-          {timeline.some((t) => t.provisional) && (
-            <p className="mt-2 font-mono text-[11px] text-muted">
-              ~ matched by vendor name only; entity link not yet confirmed.
-            </p>
-          )}
         </div>
 
         {/* Agency leverage map */}

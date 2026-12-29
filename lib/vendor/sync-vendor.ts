@@ -3,9 +3,12 @@
  * dossier." Given a name and/or UEI it resolves (or creates) an Entity and
  * pulls live from every free source, persisting idempotently:
  *   - SAM.gov      → SamRegistration + Entity size/CAGE/UEI/city/set-asides
- *   - USAspending  → Contract + FederalContract (relevance-scored) + agency rollup
+ *   - USAspending  → Contract + FederalContract (relevance-scored) + agency totals
  *   - SBIR.gov     → SBIR Contract rows (R&D pedigree)
  * then computes vendor risk flags and stamps vendorSyncedAt.
+ *
+ * An award is stored only when its recipient UEI is verified as this vendor's; see
+ * lib/match/recipient.ts and lib/awards/attribution.ts.
  *
  * Everything upserts on a natural key so re-runs (and the weekly cron) converge.
  *
@@ -17,6 +20,8 @@
 
 import { prisma } from '@/lib/db'
 import { awardIngestEnabled } from '@/lib/awards/hold'
+import { loadRecipientProfile, queueReview, saveAward } from '@/lib/awards/attribution'
+import { matchRecipient, normalizeUei } from '@/lib/match/recipient'
 import { slugify } from '@/lib/match/vendor-name'
 import {
   resolveEntity,
@@ -28,11 +33,12 @@ import {
 import { findOrCreateAgency } from '@/lib/clients/agencies'
 import {
   collectAwardsByRecipient,
-  rollupAgencies,
+  getObligationsByAgency,
   awardNaics,
+  UEI_CHUNK,
   type UsaSpendingAward,
 } from '@/lib/clients/usaspending'
-import { getEntityByName, getEntityByUei, parseBusinessSize, getSamApiKey, type SamEntity } from '@/lib/clients/sam'
+import { getEntityByName, getEntityByUei, parseBusinessSize, pickSamRecord, getSamApiKey, type SamEntity } from '@/lib/clients/sam'
 import { searchAwardsByFirm, normalizeSbirPhase, sbirAmount, type SbirAward } from '@/lib/clients/sbir'
 import { scoreAtoRelevance } from '@/lib/vendor/relevance'
 import { buildGovernmentFunding } from '@/lib/vendor/funding-government'
@@ -125,8 +131,20 @@ async function enrichFromSam(
     : await getEntityByName(canonical)
   if (results.length === 0) return { count: 0, sam: null }
 
-  // Prefer an exact UEI match, else the first active result.
-  const sam = results[0]
+  const profile = await loadRecipientProfile(entity.id)
+  const sam = pickSamRecord({ ...profile, uei: entity.uei, cageCode: entity.cageCode }, results)
+  const owner = sam && await prisma.entityUei.findUnique({ where: { uei: normalizeUei(sam.ueiSAM) } })
+  if (!sam || (owner && owner.entityId !== entity.id)) {
+    const candidate = sam ?? results[0]
+    await queueReview({
+      kind: 'SAM_RECORD',
+      entityId: entity.id,
+      recipientName: candidate.legalBusinessName,
+      recipientUei: candidate.ueiSAM,
+      details: { candidates: results.length, currentEntityId: owner?.entityId },
+    })
+    return { count: 0, sam: null }
+  }
   const { businessSize, setAsides } = parseBusinessSize(sam)
 
   const naicsCodes = (sam.naicsList ?? []).map((n) => ({
@@ -164,6 +182,12 @@ async function enrichFromSam(
     update: regData,
   })
 
+  await prisma.entityUei.upsert({
+    where: { uei: normalizeUei(sam.ueiSAM) },
+    create: { entityId: entity.id, uei: normalizeUei(sam.ueiSAM), legalName: sam.legalBusinessName, relation: 'SELF', source: 'sam.gov' },
+    update: { verifiedAt: new Date() },
+  })
+
   // Backfill entity identity + size fields.
   const city = sam.physicalAddress?.city
     ? `${sam.physicalAddress.city}${sam.physicalAddress.stateOrProvinceCode ? ', ' + sam.physicalAddress.stateOrProvinceCode : ''}`
@@ -183,98 +207,65 @@ async function enrichFromSam(
   return { count: 1, sam }
 }
 
-// ── USAspending contracts + agency rollup ──────────────────────────
+// ── USAspending contracts + agency totals ──────────────────────────
 async function ingestUsaspending(
   entity: EntityRecord,
   canonical: string,
   maxPages: number
 ): Promise<{ federalContracts: number; agencies: number }> {
-  const terms = usaspendingSearchTerms(canonical)
-  const seen = new Set<string>()
-  const allAwards: UsaSpendingAward[] = []
+  const profile = await loadRecipientProfile(entity.id)
+  const verified = profile.ueis.length > 0
 
-  for (const term of terms) {
-    const awards = await collectAwardsByRecipient(term, { maxPages })
-    for (const a of awards) {
-      const id = a['Award ID']
-      if (!id || seen.has(id)) continue
-      seen.add(id)
-      allAwards.push(a)
-    }
-  }
+  // By UEI when there is one. A name search can only feed the review queue.
+  const awards: UsaSpendingAward[] = []
+  const searches = verified ? chunk(profile.ueis, UEI_CHUNK) : usaspendingSearchTerms(canonical)
+  for (const search of searches) awards.push(...await collectAwardsByRecipient(search, { maxPages }))
 
   let written = 0
-  for (const award of allAwards) {
-    const rawId = award['Award ID']
-    const agencyName = award['Awarding Sub Agency'] || award['Awarding Agency'] || ''
-    const agencyId = await findOrCreateAgency(agencyName)
-    const naics = awardNaics(award)
-    const relevance = scoreAtoRelevance({ description: award['Description'], naicsCode: naics })
-    const placeOfPerformance = [
-      award['Place of Performance State Code'],
-      award['Place of Performance Country Code'],
-    ].filter(Boolean).join(', ') || null
+  for (const award of awards) {
+    const recipient = { recipientName: award['Recipient Name'], recipientUei: award['Recipient UEI'] ?? null }
+    if (matchRecipient(profile, recipient).result === 'reject') continue
 
-    // Contract row (powers /api/contracts, EntityDetail, agency relationships).
-    const contractAwardId = `FED-USA-${rawId}`
-    const contractData = {
-      entityId: entity.id,
-      agencyId,
+    const agencyName = award['Awarding Sub Agency'] || award['Awarding Agency'] || ''
+    const naics = awardNaics(award)
+    const outcome = await saveAward(entity.id, {
+      ...recipient,
+      piid: award['Award ID'],
+      generatedAwardId: award.generated_internal_id,
+      agencyId: verified ? await findOrCreateAgency(agencyName) : null,
       description: award['Description'] || null,
       value: award['Award Amount'] || null,
       awardDate: parseDate(award['Start Date']),
       endDate: parseDate(award['End Date']),
       naicsCode: naics,
-      placeOfPerformance,
-      sources: JSON.stringify([{
-        url: `https://www.usaspending.gov/award/${rawId}`,
-        title: `Federal Contract: ${(award['Description'] || '').slice(0, 80)}`,
-        domain: 'usaspending.gov',
-      }]),
-    }
-    await prisma.contract.upsert({
-      where: { awardId: contractAwardId },
-      create: { awardId: contractAwardId, ...contractData },
-      update: contractData,
-    })
-
-    // FederalContract row (powers the ATO "Contract Intel" tab + relevance).
-    const fedData = {
-      recipientName: award['Recipient Name'] || canonical,
-      recipientUei: award['Recipient UEI'] || entity.uei || null,
+      placeOfPerformance: [
+        award['Place of Performance State Code'],
+        award['Place of Performance Country Code'],
+      ].filter(Boolean).join(', ') || null,
       awardingAgency: award['Awarding Agency'] || null,
       awardingSubAgency: award['Awarding Sub Agency'] || null,
-      awardAmount: award['Award Amount'] || null,
-      description: award['Description'] || null,
-      startDate: parseDate(award['Start Date']),
-      endDate: parseDate(award['End Date']),
-      naicsCode: naics,
-      psc: null as string | null,
-      entityId: entity.id,
-      atoRelevanceScore: relevance,
-      lastSynced: new Date(),
-    }
-    await prisma.federalContract.upsert({
-      where: { awardId: contractAwardId },
-      create: { awardId: contractAwardId, ...fedData },
-      update: fedData,
-    })
-    written++
+      atoRelevanceScore: scoreAtoRelevance({ description: award['Description'], naicsCode: naics }),
+    }, profile)
+    if (outcome === 'confirmed') written++
   }
 
-  // Agency breakdown cache (the "which agencies a vendor supports" view).
-  const agencies = rollupAgencies(allAwards)
-  const totalObligated = agencies.reduce((s, a) => s + a.totalObligated, 0)
+  const { agencies, totalObligated } = verified
+    ? await getObligationsByAgency(profile.ueis)
+    : { agencies: [], totalObligated: 0 }
   await prisma.entity.update({
     where: { id: entity.id },
     data: {
-      agencyBreakdown: JSON.stringify(agencies.slice(0, 20)),
+      agencyBreakdown: agencies.length ? JSON.stringify(agencies.slice(0, 20)) : null,
       primaryAgency: agencies[0]?.agency ?? null,
-      totalFederalObligated: totalObligated || null,
+      totalFederalObligated: verified ? totalObligated : null,
     },
   })
 
   return { federalContracts: written, agencies: agencies.length }
+}
+
+function chunk<T>(items: T[], size: number): T[][] {
+  return Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, (i + 1) * size))
 }
 
 // ── SBIR/STTR ──────────────────────────────────────────────────────
@@ -291,11 +282,26 @@ async function ingestSbir(
     return 0 // SBIR API is flaky; a miss shouldn't fail the whole sync.
   }
 
+  const profile = await loadRecipientProfile(entity.id)
   let written = 0
   for (const a of awards) {
     const contractNum = a.contract || a.agency_tracking_number
     if (!contractNum) continue
     const awardId = `SBIR-${contractNum}`
+    const recipient = { recipientName: a.firm ?? '', recipientUei: a.uei || null }
+    const match = matchRecipient(profile, recipient)
+    if (match.result === 'reject') continue
+    const existing = match.result === 'confirmed' ? await prisma.contract.findUnique({ where: { awardId } }) : null
+    const conflict = Boolean(existing?.matchBasis && existing.entityId !== entity.id)
+    if (match.result === 'probable' || conflict) {
+      await queueReview({
+        kind: conflict ? 'OWNERSHIP_CONFLICT' : 'NAME_ONLY',
+        entityId: entity.id,
+        ...recipient,
+        details: { awardId, currentEntityId: existing?.entityId },
+      })
+      continue
+    }
     const agencyName = a.branch || a.agency || ''
     const agencyId = agencyName ? await findOrCreateAgency(agencyName) : null
     const year =
@@ -303,6 +309,8 @@ async function ingestSbir(
 
     const data = {
       entityId: entity.id,
+      ...recipient,
+      matchBasis: match.basis,
       agencyId,
       description: a.award_title || null,
       value: sbirAmount(a),
@@ -330,7 +338,7 @@ async function ingestSbir(
 }
 
 // ── Risk flags ─────────────────────────────────────────────────────
-async function computeRiskFlags(entity: EntityRecord, sam: SamEntity | null): Promise<string[]> {
+export async function computeRiskFlags(entity: EntityRecord, sam: SamEntity | null): Promise<string[]> {
   const flags = new Set<string>()
 
   // Foreign HQ.
@@ -357,16 +365,16 @@ async function computeRiskFlags(entity: EntityRecord, sam: SamEntity | null): Pr
     }
   }
 
-  // Expiring authorization within 90 days (FedRAMP or DoD PA matched by name).
+  // Expiring authorization within 90 days.
   const in90 = new Date()
   in90.setDate(in90.getDate() + 90)
   const [fed, dod] = await Promise.all([
     prisma.fedrampAuthorization.findFirst({
-      where: { cspName: { contains: entity.name }, expirationDate: { gte: new Date(), lte: in90 } },
+      where: { entityId: entity.id, expirationDate: { gte: new Date(), lte: in90 } },
       select: { id: true },
     }),
     prisma.dodProvisionalAuth.findFirst({
-      where: { cspName: { contains: entity.name }, paExpiration: { gte: new Date(), lte: in90 } },
+      where: { entityId: entity.id, source: { not: 'withdrawn-pending-review' }, paExpiration: { gte: new Date(), lte: in90 } },
       select: { id: true },
     }),
   ])

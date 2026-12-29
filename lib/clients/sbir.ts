@@ -3,8 +3,7 @@
  * of a small vendor's technical maturity and government R&D pedigree.
  *
  * Endpoint: https://api.www.sbir.gov/public/api/awards (JSON). Rate-limits
- * aggressively (429) — all calls go through fetchJson's backoff. For bulk
- * universe seeding, prefer the CSV path in prisma/seed-sbir.ts.
+ * aggressively (429) — all calls go through fetchJson's backoff.
  */
 
 import { fetchJson } from '@/lib/http/fetch-with-retry'
