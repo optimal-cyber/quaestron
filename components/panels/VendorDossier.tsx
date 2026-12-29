@@ -123,7 +123,7 @@ export default function VendorDossier({ d }: { d: Dossier }) {
           <Stat label="SAM Registration"
             value={d.responsibility.samRegistered
               ? <span className={d.responsibility.samStatus?.toLowerCase() === 'active' ? 'text-accent-green' : 'text-accent-red'}>{d.responsibility.samStatus || 'REGISTERED'}</span>
-              : <span className="text-muted">NOT FOUND</span>} />
+              : <span className="text-muted">Not checked</span>} />
           <Stat label="UEI" value={<span className="text-sm">{d.identity.uei || '—'}</span>} />
           <Stat label="CAGE" value={<span className="text-sm">{d.identity.cageCode || '—'}</span>} />
           <Stat label="Active Authorizations" value={d.responsibility.activeAuthorizations} tone={d.responsibility.activeAuthorizations > 0 ? 'accent-green' : 'muted'} />
