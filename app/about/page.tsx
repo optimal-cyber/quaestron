@@ -87,6 +87,17 @@ export default function AboutPage() {
             <p className="text-sm text-muted-foreground">
               Quaestron is part of the Iron Echelon newsletter — defense tech intelligence for practitioners.
             </p>
+            <p className="text-sm text-muted-foreground mt-3">
+              Built by{' '}
+              <a
+                href="https://gooptimal.io/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-foreground underline underline-offset-2 hover:text-accent-red transition-colors"
+              >
+                Optimal Labs, Inc.
+              </a>
+            </p>
           </section>
         </div>
       </div>

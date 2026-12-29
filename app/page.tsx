@@ -348,8 +348,16 @@ export default function Home() {
             <span className="inline-block w-1.5 h-1.5 rounded-full bg-accent-green animate-pulse" />
             SYSTEMS ACTIVE
           </div>
-          <div className="font-mono text-[11px] tracking-[0.2em] text-muted">
-            QUAESTRON v1.0 — DATA SYNCED DAILY
+          <div className="font-mono text-[11px] tracking-[0.2em] text-muted flex items-center gap-4">
+            <span className="hidden sm:inline">QUAESTRON v1.0 — DATA SYNCED DAILY</span>
+            <a
+              href="https://gooptimal.io/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-foreground transition-colors"
+            >
+              BUILT BY OPTIMAL LABS, INC.
+            </a>
           </div>
         </motion.div>
       </div>

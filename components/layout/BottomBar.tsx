@@ -12,7 +12,15 @@ export default function BottomBar({ lastUpdated }: { lastUpdated?: string }) {
       </span>
       <div className="flex-1" />
       {lastUpdated && <span className="hidden sm:inline">DATA UPDATED: {lastUpdated}</span>}
-      <span className="border-l border-border pl-2 md:pl-6">QUAESTRON v1.0</span>
+      <a
+        href="https://gooptimal.io/"
+        target="_blank"
+        rel="noopener noreferrer"
+        className="border-l border-border pl-2 md:pl-6 hover:text-foreground transition-colors"
+      >
+        <span className="hidden sm:inline">BUILT BY </span>OPTIMAL LABS
+      </a>
+      <span className="hidden sm:inline border-l border-border pl-2 md:pl-6">QUAESTRON v1.0</span>
     </div>
   )
 }
