@@ -71,6 +71,60 @@ model Entity {
   fedrampAuths        FedrampAuthorization[] @relation("FedrampEntity")
   dodProvisionalAuths DodProvisionalAuth[]   @relation("DodPaEntity")
   emassAuths          EmassAuthorization[]   @relation("EmassEntity")
+  verifiedUeis        EntityUei[]
+}
+
+/// A UEI proven to belong to a vendor or one of its subsidiaries. This, not a
+/// name, is what makes an award "confirmed". One UEI has exactly one owner.
+model EntityUei {
+  id         String   @id @default(uuid())
+  entityId   String
+  uei        String   @unique
+  legalName  String
+  relation   String   // SELF | SUBSIDIARY
+  parentUei  String?
+  source     String   // where the ownership was read from
+  verifiedAt DateTime @default(now())
+  createdAt  DateTime @default(now())
+
+  entity Entity @relation(fields: [entityId], references: [id])
+
+  @@index([entityId])
+}
+
+/// Award-ownership questions for a person. Modeled on AtoMatchReview.
+model AwardMatchReview {
+  id            String   @id @default(uuid())
+  kind          String   // NAME_ONLY | OWNERSHIP_CONFLICT | SAM_RECORD
+  entityId      String
+  recipientName String
+  recipientUei  String   @default("")
+  recordCount   Int      @default(1)
+  totalValue    Float?
+  details       String   @default("{}") // JSON
+  status        String   @default("PENDING") // PENDING | RESOLVED | IGNORED
+  lastSeenAt    DateTime @default(now())
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([kind, entityId, recipientUei, recipientName])
+  @@index([status])
+}
+
+/// Contract rows removed because their recipient is not the vendor they were
+/// filed under. Contract.entityId is required, so they cannot stay unowned.
+model AwardQuarantine {
+  id               String   @id // the Contract row's original id
+  awardId          String?
+  previousEntityId String
+  recipientName    String?
+  recipientUei     String?
+  reason           String   // WRONG_RECIPIENT | NAME_ONLY | NO_RECIPIENT | DUPLICATE
+  row              String   // the full original Contract row, JSON
+  createdAt        DateTime @default(now())
+
+  @@index([reason])
+  @@index([recipientUei])
 }
 
 model Connection {
@@ -116,6 +170,9 @@ model Contract {
   naicsCode          String?
   psc                String?
   placeOfPerformance String?
+  recipientName      String?   // as published by the source
+  recipientUei       String?
+  matchBasis         String?   // UEI. Null = saved before matching existed; not verified.
   sources            String    @default("[]")
   // SBIR/STTR fields
   sbirProgram        String?   // "SBIR" or "STTR"

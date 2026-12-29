@@ -9,7 +9,6 @@
     "start": "next start",
     "lint": "eslint",
     "seed": "npx tsx prisma/seed.ts",
-    "seed:sbir": "npx tsx prisma/seed-sbir.ts",
     "admin:promote": "npx tsx scripts/promote-admin.ts",
     "migrate:turso:auth": "npx tsx prisma/migrate-turso-auth.ts",
     "migrate:turso:alerts": "npx tsx prisma/migrate-turso-alerts.ts",
@@ -27,6 +26,9 @@
     "backfill:hq": "tsx scripts/backfill-hq.ts",
     "fix:disa-log": "tsx scripts/consolidate-disa-log.ts",
     "users": "tsx scripts/users.ts",
+    "fetch:recipients": "tsx scripts/fetch-recipient-ueis.ts",
+    "migrate:turso:attribution": "tsx prisma/migrate-turso-attribution.ts",
+    "repair:awards": "tsx scripts/repair-award-attribution.ts",
     "fix:types": "tsx scripts/fix-entity-types.ts",
     "curated:investments": "tsx scripts/curated-investments.ts"
   },

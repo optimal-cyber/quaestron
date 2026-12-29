@@ -8,9 +8,6 @@ import { syncVendor } from './sync-vendor'
 import { runAlertEngine } from '@/lib/alerts/engine'
 import { POST as weeklySync } from '@/app/api/cron/weekly-sync/route'
 import { GET as vendorGet } from '@/app/api/vendor/[slug]/route'
-import { POST as seedContracts } from '@/app/api/sync/seed-contracts/route'
-import { POST as seedFederal } from '@/app/api/sync/seed-federal-contracts/route'
-import { POST as seedSbir } from '@/app/api/sync/seed-sbir/route'
 
 /**
  * AWARD_INGEST_ENABLED must be exactly "true" before anything writes awards.
@@ -48,6 +45,8 @@ beforeEach(async () => {
   await prisma.alertRule.deleteMany({})
   await prisma.watchlistItem.deleteMany({})
   await prisma.watchlist.deleteMany({})
+  await prisma.entityUei.deleteMany({})
+  await prisma.awardMatchReview.deleteMany({})
   await prisma.contract.deleteMany({})
   await prisma.federalContract.deleteMany({})
   await prisma.fundingRound.deleteMany({})
@@ -104,11 +103,35 @@ describe('syncVendor with award ingest off', () => {
     expect(await prisma.entity.count({ where: { name: 'Holdco Unknown Widgets' } })).toBe(0)
   })
 
-  it('does ingest when the flag is exactly "true"', async () => {
+  it('stores nothing from a look-alike recipient when the flag is on', async () => {
     vi.stubEnv('AWARD_INGEST_ENABLED', 'true')
     const r = await syncVendor({ name: 'Holdco', force: true })
     expect(r.awardIngestPaused).toBe(false)
-    expect(await prisma.contract.count({ where: { entityId } })).toBeGreaterThan(0)
+    expect(fetchMock).toHaveBeenCalled()
+    expect(await prisma.contract.count()).toBe(0)
+  })
+
+  it('ingests by verified UEI, with the total from the totals endpoint', async () => {
+    vi.stubEnv('AWARD_INGEST_ENABLED', 'true')
+    await prisma.entityUei.create({ data: { entityId, uei: 'HOLDCOUEI001', legalName: 'HOLDCO INC', relation: 'SELF', source: 'test' } })
+    fetchMock.mockImplementation(async (url: string) =>
+      url.includes('spending_by_category/recipient')
+        // A parent search also returns a company we did not ask for.
+        ? Response.json({ results: [{ uei: 'HOLDCOUEI001', recipient_id: 'mine-C', amount: 1000 }, { uei: 'STRANGERUEI1', recipient_id: 'other-C', amount: 7777 }], page_metadata: { hasNext: false } })
+        : url.includes('spending_by_category')
+        ? Response.json({ results: [{ name: 'Department of the Navy', amount: 900 }, { name: 'Department of Energy', amount: 100 }], page_metadata: { hasNext: false } })
+        : url.includes('usaspending')
+          ? Response.json({ results: [{ ...usaspendingAward, 'Recipient Name': 'HOLDCO INC', 'Recipient UEI': 'HOLDCOUEI001', 'Award Amount': 40 }, usaspendingAward], page_metadata: { hasNext: false } })
+          : Response.json([]))
+    await syncVendor({ name: 'Holdco', force: true })
+    const asked = fetchMock.mock.calls.filter(([u]) => String(u).includes('awarding_subagency')).map(([, init]) => JSON.parse(init.body).filters.recipient_id)
+    expect(asked).toEqual(['mine-C'])
+    const rows = await prisma.contract.findMany()
+    expect(rows.map((r) => [r.entityId, r.value, r.matchBasis])).toEqual([[entityId, 40, 'UEI']])
+    const e = await prisma.entity.findUniqueOrThrow({ where: { id: entityId } })
+    expect(e.totalFederalObligated).toBe(1000)
+    expect(e.primaryAgency).toBe('Department of the Navy')
+    expect((await prisma.fundingRound.findFirstOrThrow({ where: { entityId, roundType: 'GOVERNMENT_CONTRACT' } })).amount).toBe(1000)
   })
 })
 
@@ -132,17 +155,6 @@ describe('callers with award ingest off', () => {
     )
     expect(res.status).toBe(404)
     expect(await prisma.entity.count({ where: { slug: 'holdco-new' } })).toBe(0)
-  })
-
-  it.each([
-    ['seed-contracts', seedContracts],
-    ['seed-federal-contracts', seedFederal],
-    ['seed-sbir', seedSbir],
-  ])('%s refuses to run', async (name, handler) => {
-    const res = await handler(new NextRequest(`http://t/api/sync/${name}`, { method: 'POST' }))
-    expect(res.status).toBe(409)
-    expect(fetchMock).not.toHaveBeenCalled()
-    await expectNothingWritten()
   })
 
   it('NEW_CONTRACT and NEW_SBIR_AWARD rules raise nothing', async () => {

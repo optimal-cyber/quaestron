@@ -2,6 +2,37 @@
 
 All notable changes to Iron Echelon. Newest first.
 
+## Data trust, phase 1: award attribution
+
+Award figures stay hidden until the repair has run on production and been checked.
+
+### Changed
+- An award is stored on a vendor only when its recipient UEI is verified as that
+  vendor's (`lib/match/recipient.ts`). Exact-name matches wait in
+  `AwardMatchReview`. No substring or fuzzy matching.
+- A vendor's sync can no longer take a confirmed contract from another vendor.
+- Vendor totals come from USAspending's own totals over every transaction since
+  October 2007, not from adding up the largest 200 to 300 awards.
+- Awards are keyed on USAspending's unique award id. Contract numbers repeat, so
+  different awards overwrote each other and links did not resolve.
+- SAM records are accepted only on exact UEI, CAGE or legal name.
+- Authorizations are looked up by `entityId` only. Ring no longer shows
+  RingCentral's.
+
+### Added
+- `lib/curated/recipients.ts` and `recipient-ueis.json`: which registrants each
+  vendor is. Refresh with `npm run fetch:recipients`.
+- `npm run migrate:turso:attribution` and `npm run repair:awards`, both dry run by
+  default.
+- Vendors Optimal, LLC, Boeing and Microsoft (`lib/curated/vendors.ts`).
+
+### Removed
+- `seed-contracts`, `seed-federal-contracts`, `seed-sbir`, `seed-sam`,
+  `fix-entity-match` and the two Prisma award seed scripts. All matched by
+  partial name; `syncVendor` replaces them.
+
+---
+
 ## Data trust, phase 0: hold unverified award data
 
 ### Changed

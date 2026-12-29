@@ -47,10 +47,6 @@ describe('the USAspending request', () => {
 describe('no award search carries a literal end date', () => {
   it.each([
     'lib/clients/usaspending.ts',
-    'app/api/sync/seed-federal-contracts/route.ts',
-    'app/api/sync/seed-sbir/route.ts',
-    'app/api/sync/seed-contracts/route.ts',
-    'prisma/seed-contracts.ts',
   ])('%s', (file) => {
     const source = readFileSync(file, 'utf8')
     expect(source).not.toMatch(/end_date:\s*['"]\d{4}/)

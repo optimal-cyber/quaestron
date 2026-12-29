@@ -370,14 +370,10 @@ export default function ContractsPage() {
             contracts.length === 0 ? (
               <div className="flex items-center justify-center h-full">
                 <div className="text-center max-w-md">
-                  <div className="font-mono text-accent-red text-lg tracking-[0.2em] mb-4">SYNCING CONTRACTS</div>
-                  <p className="text-sm text-slate-400 mb-4">
-                    Government contract data is being fetched from USAspending.gov.
-                    Run the contract seeder to populate this view:
+                  <div className="font-mono text-accent-red text-lg tracking-[0.2em] mb-4">NO CONTRACTS ON FILE</div>
+                  <p className="text-sm text-slate-400">
+                    Awards appear here once a vendor&apos;s UEI is verified and it has been synced.
                   </p>
-                  <code className="text-xs font-mono text-accent-blue bg-surface px-3 py-2 rounded block">
-                    npx tsx prisma/seed-contracts.ts
-                  </code>
                 </div>
               </div>
             ) : (
@@ -517,15 +513,9 @@ export default function ContractsPage() {
             sbirContracts.length === 0 ? (
               <div className="flex items-center justify-center h-full">
                 <div className="text-center max-w-md">
-                  <div className="font-mono text-accent-gold text-lg tracking-[0.2em] mb-4">SYNCING SBIR DATA</div>
-                  <p className="text-sm text-slate-400 mb-4">
-                    SBIR/STTR award data needs to be fetched. Run the SBIR seeder:
-                  </p>
-                  <code className="text-xs font-mono text-accent-blue bg-surface px-3 py-2 rounded block">
-                    npx tsx prisma/seed-sbir.ts
-                  </code>
-                  <p className="text-xs text-muted mt-4">
-                    Fetches from SBIR.gov and USAspending for tracked defense companies.
+                  <div className="font-mono text-accent-gold text-lg tracking-[0.2em] mb-4">NO SBIR AWARDS ON FILE</div>
+                  <p className="text-sm text-slate-400">
+                    SBIR/STTR awards appear here once a vendor&apos;s UEI is verified and it has been synced.
                   </p>
                 </div>
               </div>

@@ -111,7 +111,8 @@ export function safeJsonArray(raw: string | null | undefined): string[] {
 
 export interface AgencyBreakdownRow {
   agency: string
-  awardCount: number
+  /** Null when only dollars are known. */
+  awardCount: number | null
   totalObligated: number
 }
 
@@ -124,7 +125,7 @@ export function safeAgencyBreakdown(raw: string | null | undefined): AgencyBreak
       .filter((r): r is AgencyBreakdownRow => Boolean(r) && typeof r.agency === 'string')
       .map((r) => ({
         agency: r.agency,
-        awardCount: Number(r.awardCount) || 0,
+        awardCount: typeof r.awardCount === 'number' ? r.awardCount : null,
         totalObligated: Number(r.totalObligated) || 0,
       }))
   } catch {

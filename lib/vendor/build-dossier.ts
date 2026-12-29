@@ -13,7 +13,6 @@
 import { prisma } from '@/lib/db'
 import { awardsVerified, NON_GOVERNMENT_ROUNDS } from '@/lib/awards/hold'
 
-type EntityRecord = NonNullable<Awaited<ReturnType<typeof prisma.entity.findUnique>>>
 
 function jsonArray<T = unknown>(value: string | null | undefined): T[] {
   if (!value) return []
@@ -27,7 +26,7 @@ function jsonArray<T = unknown>(value: string | null | undefined): T[] {
 
 export interface AgencyBreakdownRow {
   agency: string
-  awardCount: number
+  awardCount: number | null
   totalObligated: number
 }
 
@@ -104,11 +103,6 @@ const RISK_LABELS: Record<string, { label: string; detail: string }> = {
   EXPIRING_AUTH: { label: 'Authorization Expiring', detail: 'A FedRAMP or DoD provisional authorization expires within 90 days — confirm continuity before award.' },
 }
 
-/** Loose name key for matching authorization tables (which use CSP legal names). */
-function matchName(entity: EntityRecord): string {
-  return entity.name.replace(/\b(Inc|LLC|Corp|Corporation|Technologies|Systems|Government Solutions)\b/gi, '').trim()
-}
-
 export async function buildDossier(entityId: string): Promise<VendorDossier | null> {
   const entity = await prisma.entity.findUnique({
     where: { id: entityId },
@@ -116,7 +110,6 @@ export async function buildDossier(entityId: string): Promise<VendorDossier | nu
   })
   if (!entity) return null
 
-  const nameKey = matchName(entity)
   const showAwards = awardsVerified(entity.id)
 
   const [
@@ -135,17 +128,17 @@ export async function buildDossier(entityId: string): Promise<VendorDossier | nu
       orderBy: { lastSynced: 'desc' },
     }),
     prisma.fedrampAuthorization.findMany({
-      where: { cspName: { contains: nameKey } },
+      where: { entityId: entity.id },
       orderBy: { expirationDate: 'asc' },
       take: 25,
     }),
     prisma.dodProvisionalAuth.findMany({
-      where: { cspName: { contains: nameKey } },
+      where: { entityId: entity.id, source: { not: 'withdrawn-pending-review' } },
       orderBy: { paExpiration: 'asc' },
       take: 25,
     }),
     prisma.emassAuthorization.findMany({
-      where: { systemName: { contains: nameKey } },
+      where: { entityId: entity.id },
       take: 25,
     }),
     !showAwards ? [] : prisma.contract.findMany({

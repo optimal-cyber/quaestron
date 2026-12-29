@@ -14,7 +14,8 @@
  */
 
 import { prisma } from '@/lib/db'
-import { slugify, normalizeVendorName, vendorNamesMatch } from './vendor-name'
+import { slugify, normalizeVendorName } from './vendor-name'
+import { normalizeUei } from './recipient'
 
 export interface VendorAlias {
   /** Our canonical display name. */
@@ -215,7 +216,7 @@ type EntityRecord = NonNullable<Awaited<ReturnType<typeof prisma.entity.findFirs
 
 /**
  * Resolve a vendor to an existing Entity. Strong keys (UEI, CAGE) first, then
- * canonical slug, exact name, and normalized-name fallback. Read-only —
+ * canonical slug and exact name. Read-only —
  * creation is the caller's responsibility (see lib/vendor/sync-vendor.ts).
  */
 export async function resolveEntity(input: {
@@ -226,6 +227,8 @@ export async function resolveEntity(input: {
   const { name, uei, cageCode } = input
 
   if (uei) {
+    const verified = await prisma.entityUei.findUnique({ where: { uei: normalizeUei(uei) }, include: { entity: true } })
+    if (verified) return verified.entity
     const byUei = await prisma.entity.findFirst({ where: { uei } })
     if (byUei) return byUei
   }
@@ -244,11 +247,7 @@ export async function resolveEntity(input: {
     if (bySlug) return bySlug
   }
 
-  // Exact name, then startsWith (avoids "SAIC" matching "Mosaic").
-  const byName = await prisma.entity.findFirst({ where: { name: canonical } })
-  if (byName) return byName
-  const byStarts = await prisma.entity.findFirst({ where: { name: { startsWith: canonical } } })
-  if (byStarts && vendorNamesMatch(byStarts.name, canonical)) return byStarts
-
-  return null
+  // Exact name only. A starts-with fallback resolved "Lockheed Martin" to
+  // "Lockheed Martin Ventures" and filed the prime's awards on its venture arm.
+  return prisma.entity.findFirst({ where: { name: canonical } })
 }

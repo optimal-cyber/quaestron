@@ -15,6 +15,10 @@ export interface GovernmentFundingResult {
 }
 
 export async function buildGovernmentFunding(entityId: string): Promise<GovernmentFundingResult> {
+  const { totalFederalObligated } = await prisma.entity.findUniqueOrThrow({
+    where: { id: entityId },
+    select: { totalFederalObligated: true },
+  })
   const contracts = await prisma.contract.findMany({
     where: { entityId },
     select: { value: true, awardDate: true, sbirProgram: true, sbirPhase: true },
@@ -22,7 +26,8 @@ export async function buildGovernmentFunding(entityId: string): Promise<Governme
 
   // Aggregate SBIR/STTR by program+phase.
   const sbirGroups = new Map<string, { amount: number; latest: Date | null; program: string; phase: string | null }>()
-  let federalTotal = 0
+  // The stored contracts are only the largest ones; the total covers them all.
+  const federalTotal = totalFederalObligated ?? 0
   let federalLatest: Date | null = null
 
   for (const c of contracts) {
@@ -36,7 +41,6 @@ export async function buildGovernmentFunding(entityId: string): Promise<Governme
       if (c.awardDate && (!g.latest || c.awardDate > g.latest)) g.latest = c.awardDate
       sbirGroups.set(key, g)
     } else {
-      federalTotal += amount
       if (c.awardDate && (!federalLatest || c.awardDate > federalLatest)) federalLatest = c.awardDate
     }
   }

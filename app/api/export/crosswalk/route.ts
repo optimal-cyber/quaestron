@@ -67,7 +67,7 @@ export async function GET(request: Request) {
       agency: f.sponsoringAgency,
       date: f.expirationDate?.slice(0, 10) ?? null,
       value: null,
-      note: f.matchedByName ? 'Matched by vendor name only — entity link unconfirmed' : null,
+      note: null,
     })
   }
 
@@ -81,7 +81,7 @@ export async function GET(request: Request) {
       agency: d.sponsorComponent,
       date: d.paExpiration?.slice(0, 10) ?? null,
       value: null,
-      note: d.matchedByName ? 'Matched by vendor name only — entity link unconfirmed' : null,
+      note: null,
     })
   }
 
@@ -95,7 +95,7 @@ export async function GET(request: Request) {
       agency: e.component,
       date: e.expirationDate?.slice(0, 10) ?? null,
       value: null,
-      note: e.matchedByName ? 'Matched by vendor name only — entity link unconfirmed' : null,
+      note: null,
     })
   }
 
@@ -109,7 +109,7 @@ export async function GET(request: Request) {
       agency: a.agency,
       date: null,
       value: a.totalObligated || null,
-      note: crosswalk.awardsUnderReview
+      note: a.awardCount === null
         ? `${a.authorizationCount} authorization(s)`
         : `${a.authorizationCount} authorization(s), ${a.awardCount} award(s)`,
     })
